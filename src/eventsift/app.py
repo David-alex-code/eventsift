@@ -25,6 +25,7 @@ import httpx
 
 from .classifier import Classifier
 from .desk import Desk, Outcome
+from .embed import models
 from .events import Action, Event
 from .live import Live
 from .models import OpenAICompatible, Reply
@@ -450,8 +451,8 @@ def _die_together(p: subprocess.Popen) -> int | None:
 class LocalModel:
     """已经有模型服务就直接用；没有，但 models 里放着 llama.cpp 和模型文件，就启动一个。"""
 
-    def __init__(self, base_url: str, name: str = "", key: str = "", extra: dict | None = None, folder: Path = Path("models")):
-        self.base_url, self.name, self.key, self.extra, self.folder = base_url.rstrip("/"), name, key, extra, folder
+    def __init__(self, base_url: str, name: str = "", key: str = "", extra: dict | None = None, folder: Path | None = None):
+        self.base_url, self.name, self.key, self.extra, self.folder = base_url.rstrip("/"), name, key, extra, folder or models("llama").parent
         self.process: subprocess.Popen | None = None
         self._job: int | None = None
 

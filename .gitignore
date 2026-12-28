@@ -7,3 +7,4 @@ models/
 *.gguf
 eventsift-rules.json
 captures/
+release/

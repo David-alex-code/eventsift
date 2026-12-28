@@ -70,10 +70,15 @@ class Classifier:
 
     @classmethod
     def load(cls, folder: Path | None = None, base: Path | None = None) -> Classifier:
-        """folder 里是 tools/finetune.py 的产物，默认找环境变量 EVENTSIFT_CLASSIFIER，再找 models/eventsift-classifier。"""
-        from .embed import Embedder
+        """folder 默认找环境变量 EVENTSIFT_CLASSIFIER，再找 models/eventsift-classifier。
 
-        folder = Path(folder or os.environ.get("EVENTSIFT_CLASSIFIER") or "models/eventsift-classifier")
+        发布的权重包自带底座；自己用 tools/finetune.py 训练的没有，要另外准备底座模型。
+        """
+        from .embed import Embedder, models
+
+        folder = Path(folder or os.environ.get("EVENTSIFT_CLASSIFIER") or models("eventsift-classifier"))
+        if base is None and (folder / "model.safetensors").exists():
+            base = folder
         if not (folder / "encoder.npz").exists():
             raise FileNotFoundError(f"没找到分类器：{folder / 'encoder.npz'}。训练方法见 README")
         e = Embedder(base, BASE)

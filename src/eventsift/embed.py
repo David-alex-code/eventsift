@@ -16,13 +16,19 @@ import numpy as np
 REPO = "BAAI/bge-small-zh-v1.5"
 
 
+def models(name: str) -> Path:
+    """模型文件夹 name 在哪：先看当前目录的 models，再看用户目录的 .eventsift/models。都没有时返回前者。"""
+    places = [Path("models") / name, Path.home() / ".eventsift" / "models" / name]
+    return next((p for p in places if p.exists()), places[0])
+
+
 def find_model(path: str | Path | None = None, repo: str = REPO) -> Path:
     """依次找：传入的路径、环境变量 EVENTSIFT_EMBED、models/ 目录、本机的 Hugging Face 缓存。"""
     tried = [Path(p) for p in (path, os.environ.get("EVENTSIFT_EMBED")) if p]
     if not tried:
         repo = repo if "/" in repo else f"BAAI/{repo}"
         name = repo.split("/")[1]
-        tried = [Path("models") / name]
+        tried = [models(name)]
         cache = Path.home() / ".cache/huggingface/hub" / f"models--{repo.replace('/', '--')}" / "snapshots"
         tried += sorted(cache.glob("*"))
     for p in tried:

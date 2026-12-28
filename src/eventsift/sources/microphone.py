@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..embed import models
 from ..events import Event
 
 RATE = 16000
@@ -58,7 +59,7 @@ class SenseVoice:
     """本地语音识别，跑在 CPU 上，不和大模型抢显存。需要 pip install eventsift[voice]。"""
 
     def __init__(self, folder: Path | None = None, threads: int = 2):
-        folder = Path(folder or os.environ.get("EVENTSIFT_SPEECH") or "models/sense-voice")
+        folder = Path(folder or os.environ.get("EVENTSIFT_SPEECH") or models("sense-voice"))
         model, tokens = folder / "model.int8.onnx", folder / "tokens.txt"
         if not (model.exists() and tokens.exists()):
             raise FileNotFoundError(f"没找到语音识别模型：{model}")
