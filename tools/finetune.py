@@ -73,6 +73,7 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--base", type=Path, help="底座模型目录，默认 bge-small-zh-v1.5")
+    ap.add_argument("--thresholds", type=float, nargs=4, default=[0.7, 0.02, 0.02, 0.2], metavar=("提醒", "疑似", "顺路", "汇总"), help="用 tune.py 选")
     ap.add_argument("--freeze", type=int, default=0, help="前几层不训练，底座大时能省时间")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
@@ -114,7 +115,7 @@ def main() -> None:
     a.out.mkdir(parents=True, exist_ok=True)
     out = {n: p.detach().numpy().astype(np.float16) for n, p in zip(net.names, net.p) if p.requires_grad}
     out["head.weight"], out["head.bias"] = net.head.weight.detach().numpy().T.astype(np.float32), net.head.bias.detach().numpy().astype(np.float32)
-    np.savez(a.out / "encoder.npz", **out)
+    np.savez(a.out / "encoder.npz", **out, thresholds=np.array(a.thresholds))
     print(f"{len(y)} 句，已保存 {a.out / 'encoder.npz'}")
 
 
