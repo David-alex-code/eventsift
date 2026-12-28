@@ -264,7 +264,7 @@ class Summary:
     family_hours: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     daily: Counter[str] = field(default_factory=Counter)  # 日期 → 条数，不含定时读数
     counts: Counter[tuple[str, str]] = field(default_factory=Counter)
-    busiest: int = 0  # 最忙的一分钟来了几条
+    busiest: int = 0  # 最忙的一分钟来了几条。这个和下面的间隔只算通知和语音，不算切换应用和系统状态
     gaps: list[float] = field(default_factory=list)  # 相邻两条隔多久，不跨越没在采集的时段
     lost: Counter[str] = field(default_factory=Counter)
 
@@ -302,6 +302,8 @@ def summarize(store: Store, beat: float = BEAT) -> Summary:
                 if pair[1] == "metric":  # 自己定时读的，不是到达的信号
                     continue
                 s.daily[day] += 1
+                if pair[0] in ("screen", "system"):
+                    continue
                 minutes[int(t // 60)] += 1
                 if before is not None and t >= before:
                     s.gaps.append(t - before)
@@ -327,7 +329,7 @@ def report(s: Summary) -> str:
     out.append("来源：" + "，".join(f"{NAMES.get(k, '其他')} {n}" for k, n in by_source.most_common() if n))
     if len(s.gaps) >= 2:
         b = burstiness(list(accumulate(s.gaps, initial=0.0)))
-        out.append(f"最忙的一分钟 {s.busiest} 条；相邻两条的间隔，中位数 {percentile(s.gaps, 0.5):.0f} 秒；扎堆程度 B={b:.2f}（1 最扎堆）")
+        out.append(f"只看通知和语音：最忙的一分钟 {s.busiest} 条；相邻两条的间隔，中位数 {percentile(s.gaps, 0.5):.0f} 秒；扎堆程度 B={b:.2f}（1 最扎堆）")
     if s.lost:
         out.append("中途断过：" + "，".join(f"{TITLES.get(k, k)} {n} 次" for k, n in s.lost.items()))
     if s.bad_lines:

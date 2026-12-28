@@ -233,6 +233,7 @@ def test_summary_does_not_count_time_nobody_was_recording(tmp_path):
     put(10, source="im", kind="message")
     put(12, source="mail", kind="message")
     put(13, source="system", kind="metric")
+    put(20, source="screen", kind="window_changed")  # 自己切换应用，不算进间隔
     put(60, mark="alive", on=both)
     put(61, mark="lost", on=["notifications"])
     put(120, mark="alive", on=one)
@@ -247,7 +248,7 @@ def test_summary_does_not_count_time_nobody_was_recording(tmp_path):
     got = summarize(s)
     assert got.hours["2026-12-29"] * 3600 == pytest.approx(120 + 60 + 40)
     assert got.family_hours["notifications"] * 3600 == pytest.approx(60)
-    assert (got.gaps, got.busiest, got.bad_lines, got.daily["2026-12-29"], got.lost["notifications"]) == ([2], 2, 1, 4, 1)
+    assert (got.gaps, got.busiest, got.bad_lines, got.daily["2026-12-29"], got.lost["notifications"]) == ([2], 2, 1, 5, 1)
     assert "聊天 1" in rhythm.report(got) and "周末 0 天" in rhythm.report(got)
 
 
@@ -274,12 +275,13 @@ def test_interval_matches_the_published_one():
 
 # ---------- 出题材料和导入 ----------
 
-openpyxl = pytest.importorskip("openpyxl")
 GOOD = [("聊天消息", "老板", "测试群", "题目原文甲", "马上打断我", ""), ("应用通知", "某应用", "", "题目原文乙", "不用告诉我", "不重要"), ("身边有人说话", "", "", "题目原文丙", "晚点告诉我", "")]
 
 
 @pytest.fixture
 def fill(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")  # 只有填表要用它，别的测试不能跟着跳过
+
     def go(messages=GOOD, sayings=(("少来烦我", "妈妈：在吗", ""),), name="答卷.xlsx", **about):
         wb = openpyxl.load_workbook(SHEET)
         for cell, value in ({"B1": "P01", "B2": "是", "B3": "没有", "B4": "可以公开"} | about).items():
@@ -346,7 +348,11 @@ def test_unreadable_files(tmp_path):
     (tmp_path / "a.xlsx").write_text("不是表格")
     with pytest.raises(BadSheet):
         read_sheets(tmp_path / "a.xlsx")
-    wb = openpyxl.Workbook()
+
+
+
+def test_other_sheets_are_refused(tmp_path):
+    wb = pytest.importorskip("openpyxl").Workbook()
     wb.save(tmp_path / "b.xlsx")
     with pytest.raises(BadSheet, match="先填这里"):
         check(tmp_path / "b.xlsx")
