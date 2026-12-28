@@ -35,7 +35,7 @@ cd eventsift
 pip install -e .
 ```
 
-**1. 准备分类器。** 下载 [eventsift-classifier](WEIGHTS_URL)（322MB），放到 `models/eventsift-classifier`。不需要 PyTorch，也不占显存。
+**1. 准备分类器。** 下载 [eventsift-classifier](https://modelscope.cn/models/Davidbud/eventsift-classifier)（322MB），放到 `models/eventsift-classifier`。不需要 PyTorch，也不占显存。
 
 **2. 准备大模型。** 任何 OpenAI 兼容的服务都行，默认连 `http://127.0.0.1:8091/v1`。复现成绩请用 [llama.cpp b13733](https://github.com/ggml-org/llama.cpp/releases/tag/b13733) 和 [Qwen3.5-4B-Q4_K_M.gguf](https://modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF)：把 llama.cpp 解压到 `models/llama`，模型文件放进 `models`，界面会自动启动它。
 
@@ -105,6 +105,8 @@ eventsift bench --split test --pipeline direct cascade --seeds 1 2 3 4 5 6 --mod
 - [实验报告](docs/report.md)：评测方法、对比、失败案例、怎么复现
 
 ## 许可证
+
+代码同时发布在 [GitHub](https://github.com/David-alex-code/eventsift) 和[魔搭](https://modelscope.cn/models/Davidbud/eventsift)，分类器在[魔搭](https://modelscope.cn/models/Davidbud/eventsift-classifier)。
 
 代码和训练语料用 [Apache-2.0](LICENSE)。用到的模型和程序各有自己的许可证，本仓库不包含它们：
 
