@@ -64,7 +64,7 @@ const flow = (() => {
     const d = dots.get(id);
     if (!d || document.hidden) { dots.delete(id); land(null); return; }
     let landed = false; d.fate = action; d.to = to; d.land = x => { if (!landed) { landed = true; land(x); } }; wake();
-    if (action === "notify") setTimeout(() => d.land(null), 1600);  // 动画万一卡住，提醒也得出来
+    if (["notify", "merge", "digest"].includes(action)) setTimeout(() => d.land(null), 1600);  // 动画万一卡住，内容也得出来
   }
   function settle(d, dt) {
     d.t += dt;
@@ -341,12 +341,15 @@ const on = {
   out(m) {
     const name = m.action === "notify" ? "alerts" : m.action === "digest" ? "digest" : "";
     if (m.action === "merge") {
-      const li = [...lists.alerts.children].find(x => x.dataset.id === m.into), box = li && tab === "alerts" ? $(".mark", li).getBoundingClientRect() : null;
-      flow.decide(m.id, "merge", () => {
-        if (!li?.isConnected) return; also(li, m.item);
+      const find = () => [...lists.alerts.children].find(x => x.dataset.id === m.into), li = find(), box = li && tab === "alerts" ? $(".mark", li).getBoundingClientRect() : null;
+      const put = tries => {
+        const li = find();
+        if (!li) { if (tries) setTimeout(put, 150, tries - 1); return; }  // 那张卡片自己还没落下来
+        also(li, m.item);
         move($(".mark", li), [{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: .3 }, { transform: "none" }], LIVELY);
         move($(".from", li).lastChild, [{ transform: "scale(0)" }, { transform: "none" }], LIVELY);
-      }, box && box.y < innerHeight - 190 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null);
+      };
+      flow.decide(m.id, "merge", () => put(20), box && box.y < innerHeight - 190 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null);
       return;
     }
     if (name === "alerts") chime();

@@ -163,3 +163,26 @@ def test_demo_can_be_stopped_midway():
     stop.set()
     t.join(1)
     assert not t.is_alive() and abs(got[0].ts - time.time()) < 5
+
+
+def told(id, text, sender, into=None, action=Action.NOTIFY):
+    from eventsift.desk import Outcome
+
+    return Outcome(Event(id=id, ts=time.time(), source="im", kind="message", channel="群", sender=sender, summary=text), action, "", 0.1, into)
+
+
+def test_repeats_go_into_the_first_card_without_another_popup():
+    app, flashed = App(lambda n, a: Feed(), Sure, None, []), []
+    app.flash = lambda: flashed.append(1)
+    app._outcome(told("a", "支付挂了", "小赵"))
+    app._outcome(told("b", "支付服务不可用", "监控", into="a"))
+    assert [x["id"] for x in app.alerts] == ["a"] and [x["id"] for x in app.alerts[0]["more"]] == ["b"]
+    assert len(flashed) == 1 and not app.digest
+
+
+def test_a_repeat_of_a_card_already_dismissed_goes_to_the_digest():
+    app = App(lambda n, a: Feed(), Sure, None, [])
+    app._outcome(told("a", "支付挂了", "小赵"))
+    app.alerts.clear()
+    app._outcome(told("b", "支付服务不可用", "监控", into="a"))
+    assert not app.alerts and [x["id"] for x in app.digest] == ["b"]

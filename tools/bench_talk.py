@@ -110,7 +110,7 @@ def main() -> None:
     model, turns, seed = OpenAICompatible(sys.argv[2], sys.argv[1], timeout=15), int((sys.argv[3:4] or ["24"])[0]), int((sys.argv[4:5] or ["1"])[0])
     if hasattr(model, "tune"):  # 旧版本没有
         model.tune()
-        Live(model, RuleEngine([])).warm_up()  # 和界面一样，三段提示词各占一个槽位
+        Live(model, RuleEngine([])).warm_up()  # 和界面一样，四段提示词各占一个槽位
     rows = generate("storm", "dev", 1).events
     for n in (1, 2, 5, 10, 20, 20):  # 有些后端第一次遇到某种长度要现编译
         model.chat(SYSTEM, render(rows[:n]), 8)
