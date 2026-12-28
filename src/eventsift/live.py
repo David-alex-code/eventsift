@@ -1,6 +1,6 @@
-"""边收信号边聊天的演示：信号来了就判断，用户随时能用一句话改规则。
+"""按真实时间判断信号，用户随时能用一句话改规则。
 
-这里按真实时间跑，疑似急事单独问大模型，不攒批；成绩以 bench 的虚拟时钟为准。
+run 是回放演示：疑似急事单独问大模型，不攒批。接真实信号用 desk.py。成绩以 bench 的虚拟时钟为准。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from .classifier import Classifier, Route
+from .classifier import Classifier, Guess, Route
 from .events import Action, Event
 from .models import Model
 from .pipelines import CHAT_ONLY_SYSTEM
@@ -20,8 +20,12 @@ from .rules import RuleEngine
 from .triage import SYSTEM, parse, render
 
 
+# 没装分类器时用：一律交给大模型，它说急就是急
+_NO_GUESS = Guess(Route.SUSPECT, Action.DIGEST, 1.0)
+
+
 class Live:
-    def __init__(self, model: Model, engine: RuleEngine, classifier: Classifier | None = None, rules_path: Path | None = None):
+    def __init__(self, model: Model | None, engine: RuleEngine, classifier: Classifier | None = None, rules_path: Path | None = None):
         self.model, self.engine, self.classifier = model, engine, classifier
         self.history: deque[tuple[Event, Action]] = deque(maxlen=500)
         self.rules = RuleChat(model, engine, self.history, rules_path)
@@ -29,27 +33,36 @@ class Live:
         self._lock = threading.Lock()  # 只护住规则和历史，调用模型时不占着
 
     def on_event(self, e: Event) -> tuple[Action, str]:
+        """一条信号从头判断到底，要问大模型就原地等。"""
+        got = self.triage(e)
+        if not isinstance(got, Guess):
+            return got
+        said = parse(self.model.chat(SYSTEM, render([e]), 48).text, 1)
+        return self.settle(e, said[0] if said else Action.DIGEST)
+
+    def triage(self, e: Event) -> tuple[Action, str] | Guess:
+        """只用规则和分类器，很快。能定就返回结论，要问大模型的返回分类器的看法。"""
         with self._lock:
             v = self.engine.judge(e)
             silent = self.engine.limit(e, Action.NOTIFY)[0] is not Action.NOTIFY
-        if v.action is not None:
-            action, judged, reason = v.action, v.judged or v.action, v.reason
-        else:
-            judged = self._judge(e, silent)
-            with self._lock:  # 等模型的这会儿规则可能改了，用最新的
-                action, reason = self.engine.limit(e, judged)
-        with self._lock:
-            if not v.duplicate_of:
-                self.history.append((e, judged))
-            self.counts[action] += 1
-        return action, reason
+            if v.action is not None:
+                if not v.duplicate_of:
+                    self.history.append((e, v.judged or v.action))
+                self.counts[v.action] += 1
+                return v.action, v.reason
+        if self.classifier is None:
+            return _NO_GUESS
+        g = self.classifier.guess(e)
+        if silent or g.route in (Route.ALERT, Route.SETTLED):
+            return self.settle(e, g.action, "分类器有把握" if g.route in (Route.ALERT, Route.SETTLED) else "你的规则不让提醒")
+        return g
 
-    def _judge(self, e: Event, silent: bool) -> Action:
-        g = self.classifier.guess(e) if self.classifier else None
-        if g and (silent or g.route in (Route.ALERT, Route.SETTLED)):
-            return g.action
-        got = parse(self.model.chat(SYSTEM, render([e]), 48).text, 1)
-        return got[0] if got else Action.DIGEST
+    def settle(self, e: Event, judged: Action, reason: str = "") -> tuple[Action, str]:
+        with self._lock:  # 等模型的这会儿规则可能改了，用最新的
+            action, why = self.engine.limit(e, judged)
+            self.history.append((e, judged))
+            self.counts[action] += 1
+        return action, why or reason
 
     def say(self, text: str, now: float) -> str:
         with self._lock:

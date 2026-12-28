@@ -1,6 +1,6 @@
 [project]
 name = "eventsift"
-version = "0.6.0"
+version = "0.7.0"
 description = "低并发本地模型的事件驱动个人助理框架：先筛选，再问模型"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -10,6 +10,7 @@ dependencies = ["pydantic>=2.7", "httpx>=0.27", "numpy>=1.26"]
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 train = ["torch>=2.4"]
+voice = ["sherpa-onnx>=1.10"]
 
 [project.scripts]
 eventsift = "eventsift.cli:main"

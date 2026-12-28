@@ -14,7 +14,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 from . import __version__
 from .classifier import Classifier
-from .events import read_events
+from .events import Action, read_events
 from .metrics import Score, score, table
 from .models import MockModel, OpenAICompatible
 from .pipelines import BatchOnly, Cascade, Direct, Sift, warm_up
@@ -74,6 +74,93 @@ def cmd_chat(a: argparse.Namespace) -> None:
     live = Live(model, _engine(), classifier, a.rules)
     print("信号开始进来了。直接说话就行，例如“球友群别吵我”“只有导师找我才提醒”“现在有哪些规则”“撤销”。输入“退出”结束。\n")
     run(live, events, a.speed, lambda: input(), lambda s: print(s, flush=True))
+
+
+def _source(name: str, a: argparse.Namespace):
+    if name == "notifications":
+        from .sources.notifications import Notifications
+
+        return Notifications()
+    if name == "system":
+        from .sources.system import System
+
+        return System()
+    from .sources.microphone import Microphone, SenseVoice
+
+    return Microphone(SenseVoice(a.speech), a.mic)
+
+
+def cmd_live(a: argparse.Namespace) -> None:
+    from .desk import Desk, Outcome
+    from .live import Live
+
+    if a.list_mics:
+        from .sources.microphone import microphones
+
+        print("\n".join(microphones()) or "没有麦克风")
+        return
+    say = lambda s: print(s, flush=True)  # noqa: E731
+    model = None
+    if a.model:
+        model = OpenAICompatible(a.base_url, a.model, os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None)
+    else:
+        say("没有接大模型（--model）：疑似急事会直接提醒，也不能用聊天改规则。")
+    try:
+        classifier = _classifier()
+    except FileNotFoundError as err:
+        say(f"{err}")
+        classifier = None
+    if model is None and classifier is None:
+        raise SystemExit("分类器和大模型至少要有一个，否则拿不准的信号没有谁能判断。")
+    sources = [_source(n, a) for n in dict.fromkeys(a.source)]
+
+    log = None
+    if a.log:
+        a.log.parent.mkdir(parents=True, exist_ok=True)
+        log = a.log.open("a", encoding="utf-8", newline="\n")
+    digest: list[Outcome] = []
+    names = {"notify": "提醒", "digest": "汇总", "record": "记录", "ignore": "忽略"}
+
+    def show(o: Outcome) -> None:
+        e, line = o.event, f"{o.event.sender or o.event.channel}：{o.event.summary}"
+        if o.action is Action.DIGEST:
+            digest.append(o)
+        if o.action is Action.NOTIFY:
+            say(f"\a【提醒】{line}（{o.reason}，{o.waited:.1f} 秒）")
+        elif a.verbose:
+            say(f"  [{names[o.action]}] {line}（{o.reason}）")
+        if log:  # 默认只记时间和类别，不留内容和人名
+            row = {"ts": round(e.ts, 1), "source": e.source, "kind": e.kind, "action": o.action, "length": len(e.summary), "waited": round(o.waited, 2)}
+            log.write(json.dumps(row | ({"event": e.model_dump()} if a.log_text else {}), ensure_ascii=False) + "\n")
+            log.flush()
+
+    live = Live(model, _engine(), classifier, a.rules)
+    desk = Desk(live, show, lambda s: say(f"！{s}"))
+    for s in sources:
+        desk.attach(s)
+    say(f"正在接收：{'、'.join(s.title for s in sources)}。直接说话可以改规则，输入“汇总”看攒下的正事，“退出”结束。")
+    try:
+        if a.seconds:
+            time.sleep(a.seconds)
+        else:
+            while (text := input().strip()) not in ("退出", "exit", "quit"):
+                if text == "汇总":
+                    say("\n".join(f"- {o.event.sender or o.event.channel}：{o.event.summary}" for o in digest) or "还没有。")
+                    digest.clear()
+                elif text and model is None:
+                    say("没有接大模型，听不懂这句话。")
+                elif text:
+                    try:
+                        say(live.say(text, time.time()))
+                    except Exception as err:  # 模型服务断了也不能让信号跟着停
+                        say(f"！大模型没有回应，规则没有变：{err}")
+    except (EOFError, KeyboardInterrupt):
+        pass
+    desk.close()
+    c = live.counts
+    say(f"共 {sum(c.values())} 条信号：" + "，".join(f"{names[k]} {c[k]}" for k in Action))
+    if log:
+        log.close()
 
 
 def cmd_bench(a: argparse.Namespace) -> None:
@@ -149,6 +236,22 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
     c.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
     c.set_defaults(func=cmd_chat)
+
+    w = sub.add_parser("live", help="接这台电脑上的真实信号：通知、系统状态、麦克风")
+    w.add_argument("--source", nargs="+", choices=["notifications", "system", "microphone"], default=["notifications", "system"], help="麦克风要写明才会打开")
+    w.add_argument("--mic", default="", help="用哪个麦克风，写名字的一部分；不给就用系统默认的")
+    w.add_argument("--list-mics", action="store_true", help="列出麦克风后退出")
+    w.add_argument("--speech", type=Path, help="语音识别模型的文件夹")
+    w.add_argument("--rules", type=Path, default=Path("eventsift-rules.json"), help="规则存在哪个文件，下次启动还在")
+    w.add_argument("--log", type=Path, help="把每条信号的时间、类别和去向记进文件，不记内容，例如 captures/today.jsonl")
+    w.add_argument("--log-text", action="store_true", help="连内容和人名一起记。文件里会有隐私，不要发给别人")
+    w.add_argument("--seconds", type=float, help="运行多少秒后自动结束，不读键盘")
+    w.add_argument("--verbose", action="store_true", help="没提醒的也显示出来")
+    w.add_argument("--model", help="不给就只用规则和分类器")
+    w.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    w.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
+    w.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
+    w.set_defaults(func=cmd_live)
 
     b = sub.add_parser("bench", help="对比几条流水线")
     common(b)
