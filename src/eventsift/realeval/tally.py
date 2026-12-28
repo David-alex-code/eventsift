@@ -1,6 +1,6 @@
 """人工标注的结果：每条信号只存时间、来源、类别、程序的结论和用户的答案，不存原文。
 
-这里不管原文怎么显示。显示的部分等用户确认方案后再做，见 docs/labeling-plan.md。
+原文只留在内存，关掉程序就没了，这里不接触原文。显示的部分还没做，方案见 docs/labeling-plan.md。
 """
 
 from __future__ import annotations

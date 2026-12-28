@@ -1,6 +1,7 @@
-"""节奏采集：只记信号什么时候来、从哪来、是哪一类。
+"""节奏采集：只记信号什么时候来、从哪来、是哪一类、是否重复。
 
-原文、标题、发送人、应用名都不落盘，也不存由它们算出来的东西：短消息的哈希可以被猜出来。
+原文、标题、发送人、应用名都不落盘，也不存由它们算出来的哈希：短消息的哈希可以被猜出来。
+是否重复在内存里比对，落盘的只有是或否。
 落盘的每个字段都由 trace 和 _mark 重新写一遍，文字只能从固定的几个词里选。
 """
 
@@ -33,11 +34,13 @@ NAMES = {
 }  # fmt: skip
 
 BEAT = 60.0  # 每分钟记一次“还在采集”，没有它就分不清是没消息还是没在采集
+WINDOW = 600.0  # 和规则层去重用同一个时间窗
 _DAY = re.compile(r"\d{4}-\d\d-\d\d\.jsonl")
 
-NOTICE = """要记录的：每条信号的到达时间、来源（例如聊天、邮件）、类别（例如消息、告警），还有采集是否正常。
+NOTICE = """要记录的：每条信号的到达时间、来源（例如聊天、邮件）、类别（例如消息、告警）、10 分钟内是否重复（只记是或否），还有采集是否正常。
 不记录的：内容、标题、发送人、群名、应用名、网址、窗口标题。
 程序要读到通知才知道它来了，内容只在内存里经过，不写硬盘、不上网、不给大模型。
+为了比对是否重复，内存里会留 10 分钟的指纹，不写硬盘，暂停或关掉就清空。
 记录只在这台电脑上：{folder}
 从这些时间能看出你什么时候在用电脑，所以原始记录也不要发给别人。随时可以暂停或全部删除。
 这次要接：{sources}"""
@@ -53,9 +56,29 @@ def known(value: str, words: frozenset[str]) -> str:
     return value if value in words else "other"
 
 
-def trace(e: Event) -> dict[str, Any]:
-    """一条信号落盘的全部内容。"""
-    return {"t": round(float(e.ts), 1), "source": known(e.source, SOURCES), "kind": known(e.kind, KINDS)}
+def trace(e: Event, repeat: bool | None = None) -> dict[str, Any]:
+    """一条信号落盘的全部内容。repeat 为 None 表示没法知道，不写这一项。"""
+    row = {"t": round(float(e.ts), 1), "source": known(e.source, SOURCES), "kind": known(e.kind, KINDS)}
+    return row if repeat is None else row | {"repeat": bool(repeat)}
+
+
+class Repeats:
+    """10 分钟内有没有来过一模一样的，算法和规则层去重相同。指纹只在内存里。"""
+
+    def __init__(self) -> None:
+        self._first: dict[str, float] = {}
+
+    def __call__(self, e: Event) -> bool | None:
+        if e.source == "voice":  # 没有转文字，不知道说的是不是同一句
+            return None
+        self._first = {k: t for k, t in self._first.items() if e.ts - t < WINDOW}  # 从第一次出现算起
+        if e.dedup_key in self._first:
+            return True
+        self._first[e.dedup_key] = e.ts
+        return False
+
+    def forget(self) -> None:
+        self._first.clear()
 
 
 def _mark(mark: str, now: float, on: Sequence[str]) -> dict[str, Any]:
@@ -193,6 +216,7 @@ class Recorder:
         self.store, self.sources, self.say, self.beat, self.poll = store, sources, say, beat, poll
         self.ready = threading.Event()  # 已经开始，可以听停止的标记了
         self._write = threading.Lock()
+        self._repeats = Repeats()
         self._live: dict[str, tuple[threading.Thread, threading.Event]] = {}
         self._broken: set[str] = set()
 
@@ -219,9 +243,14 @@ class Recorder:
                     self._halt("stop")
 
     def _put(self, row: dict[str, Any], stop: threading.Event | None = None) -> None:
-        with self._write:
-            if stop is None or not stop.is_set():  # 暂停之后才送到的不记
+        with self._write:  # 暂停之后才送到的不记
+            if stop is None or not stop.is_set():
                 self.store.append(row, time.time())
+
+    def _signal(self, e: Event, stop: threading.Event) -> None:
+        with self._write:
+            if not stop.is_set():
+                self.store.append(trace(e, self._repeats(e)), time.time())
 
     def _attach(self) -> None:
         for name, source in self.sources.items():
@@ -235,7 +264,7 @@ class Recorder:
 
     def _work(self, name: str, source: Any, stop: threading.Event) -> None:
         try:
-            source.run(lambda e: self._put(trace(e), stop), stop)
+            source.run(lambda e: self._signal(e, stop), stop)
             why = "自己退出了"
         except Exception as err:  # 错误文字里可能带着原文，只显示，不落盘
             why = str(err)
@@ -250,6 +279,7 @@ class Recorder:
         with self._write:
             for _, stop in self._live.values():
                 stop.set()
+            self._repeats.forget()
         for t, _ in self._live.values():
             t.join(5)
         self._live.clear()
@@ -267,6 +297,8 @@ class Summary:
     busiest: int = 0  # 最忙的一分钟来了几条。这个和下面的间隔只算通知和语音，不算切换应用和系统状态
     gaps: list[float] = field(default_factory=list)  # 相邻两条隔多久，不跨越没在采集的时段
     lost: Counter[str] = field(default_factory=Counter)
+    compared: int = 0  # 比对过是否重复的通知
+    repeats: int = 0
 
 
 def summarize(store: Store, beat: float = BEAT) -> Summary:
@@ -304,6 +336,9 @@ def summarize(store: Store, beat: float = BEAT) -> Summary:
                 s.daily[day] += 1
                 if pair[0] in ("screen", "system"):
                     continue
+                if isinstance(row.get("repeat"), bool):
+                    s.compared += 1
+                    s.repeats += row["repeat"]
                 minutes[int(t // 60)] += 1
                 if before is not None and t >= before:
                     s.gaps.append(t - before)
@@ -330,6 +365,8 @@ def report(s: Summary) -> str:
     if len(s.gaps) >= 2:
         b = burstiness(list(accumulate(s.gaps, initial=0.0)))
         out.append(f"只看通知和语音：最忙的一分钟 {s.busiest} 条；相邻两条的间隔，中位数 {percentile(s.gaps, 0.5):.0f} 秒；扎堆程度 B={b:.2f}（1 最扎堆）")
+    if s.compared:
+        out.append(f"通知里有 {s.repeats}/{s.compared} 条是 10 分钟内重复的（{s.repeats / s.compared:.0%}）")
     if s.lost:
         out.append("中途断过：" + "，".join(f"{TITLES.get(k, k)} {n} 次" for k, n in s.lost.items()))
     if s.bad_lines:

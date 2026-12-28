@@ -14,8 +14,8 @@ from eventsift.corpus import Bank, Item
 from eventsift.events import Action, Event
 from eventsift.realeval import outside, rhythm, tally
 from eventsift.realeval.outside import Box, BadSheet, check, read_sheets
-from eventsift.realeval.rhythm import Busy, Recorder, Store, summarize, trace
-from eventsift.rules import PROMO
+from eventsift.realeval.rhythm import Busy, Recorder, Repeats, Store, summarize, trace
+from eventsift.rules import PROMO, RuleEngine
 from eventsift.scenarios import BANKS
 from eventsift.sources import microphone, notifications
 from eventsift.sources.system import State, Watcher
@@ -92,15 +92,19 @@ def signals(store):
     return [r for r in rows(store) if "source" in r]
 
 
-def test_nothing_private_reaches_the_disk(record, tmp_path):
+def test_nothing_private_reaches_the_disk(record, tmp_path, capsys, caplog):
     now = time.time()
     events, said = real_events(now), []
+    events.append(events[0].model_copy(update={"id": "toast-again"}))
     store = record({"notifications": Feed(events), "system": Feed(error=RuntimeError("壬错误原文"))}, said.append)
     store.agree(["notifications"])
     until(lambda: len(signals(store)) == len(events) and any(r.get("mark") == "lost" for r in rows(store)))
     store.pause()
     until(lambda: rows(store)[-1].get("mark") == "pause")
     assert any("壬错误原文" in s for s in said)  # 屏幕上要说清楚哪里坏了
+    assert [r["repeat"] for r in signals(store) if "repeat" in r].count(True) == 1  # 确实比对过
+    printed = "".join([*said, *capsys.readouterr(), caplog.text])
+    assert not any(e.dedup_key in printed for e in events)
     store.stop()
     tally.save(tmp_path / "labels.jsonl", [tally.verdict(e, Action.NOTIFY, "none") for e in events])
 
@@ -113,16 +117,40 @@ def test_nothing_private_reaches_the_disk(record, tmp_path):
                 assert form not in raw, (p.name, word)
         for e in events:  # 由原文算出来的哈希也不能有
             assert e.dedup_key.encode() not in raw and e.id.encode() not in raw
-    allowed = {"t", "source", "kind", "mark", "on"}
+        assert not re.search(rb"[0-9a-f]{16}", raw), p.name  # 换一种算法的也不行
+    allowed = {"t", "source", "kind", "repeat", "mark", "on"}
     words = rhythm.SOURCES | rhythm.KINDS | {"other", "start", "alive", "pause", "stop", "lost", *rhythm.FAMILIES}
     for r in rows(store):
-        assert r.keys() <= allowed
+        assert r.keys() <= allowed and type(r.get("repeat", False)) is bool and type(r["t"]) in (int, float)
         assert {v for k in ("source", "kind", "mark") if (v := r.get(k))} | set(r.get("on", [])) <= words
 
 
 def test_trace_keeps_time_source_and_kind_only():
     e = Event(id="1", ts=12.345, source="im", kind="message", channel="群", sender="人", summary="话", attrs={"app": "甲"})
     assert trace(e) == {"t": 12.3, "source": "im", "kind": "message"}
+
+
+def test_repeat_is_the_same_as_in_the_rules():
+    same = lambda i, ts, text="包裹到了", source="phone": Event(id=str(i), ts=ts, source=source, kind="notification", summary=text)  # noqa: E731
+    events = [same(1, 0), same(2, 5, "[2条] 包裹到了"), same(3, 10, "包裹到了 1"), same(4, 599), same(5, 600), same(6, 700)]
+    engine, seen = RuleEngine([]), Repeats()
+    got = [seen(e) for e in events]
+    assert got == [False, True, False, True, False, True] == [engine.judge(e).duplicate_of is not None for e in events]
+    voice = same(7, 701, source="voice")
+    assert seen(voice) is None and "repeat" not in trace(voice, seen(voice))
+    assert trace(events[1], True)["repeat"] is True
+
+
+def test_pausing_forgets_what_was_seen(record):
+    e = Event(id="1", ts=time.time(), source="im", kind="message", summary="x")
+    f = Feed([e, e])
+    store = record({"system": f})
+    until(lambda: len(signals(store)) == 2)
+    store.pause()
+    until(lambda: rows(store)[-1].get("mark") == "pause")
+    store.resume()
+    until(lambda: len(signals(store)) == 4)
+    assert [r["repeat"] for r in signals(store)] == [False, True, False, True]
 
 
 def test_microphone_does_not_transcribe():
@@ -230,8 +258,8 @@ def test_summary_does_not_count_time_nobody_was_recording(tmp_path):
     put = lambda t, **kw: s.append({"t": t0 + t, **kw}, t0 + t)  # noqa: E731
     both, one = ["notifications", "system"], ["system"]
     put(0, mark="start", on=both)
-    put(10, source="im", kind="message")
-    put(12, source="mail", kind="message")
+    put(10, source="im", kind="message", repeat=False)
+    put(12, source="mail", kind="message", repeat=True)
     put(13, source="system", kind="metric")
     put(20, source="screen", kind="window_changed")  # 自己切换应用，不算进间隔
     put(60, mark="alive", on=both)
@@ -249,6 +277,7 @@ def test_summary_does_not_count_time_nobody_was_recording(tmp_path):
     assert got.hours["2026-12-29"] * 3600 == pytest.approx(120 + 60 + 40)
     assert got.family_hours["notifications"] * 3600 == pytest.approx(60)
     assert (got.gaps, got.busiest, got.bad_lines, got.daily["2026-12-29"], got.lost["notifications"]) == ([2], 2, 1, 5, 1)
+    assert (got.repeats, got.compared) == (1, 2)
     assert "聊天 1" in rhythm.report(got) and "周末 0 天" in rhythm.report(got)
 
 
