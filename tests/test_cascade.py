@@ -36,9 +36,10 @@ class Scripted:
 class Fake:
     """文本直接写明走哪条路。"""
 
-    def guess(self, text):
+    def guess(self, e):
         from eventsift.classifier import Guess
 
+        text = e.summary
         if "疑似" in text:
             return Guess(Route.SUSPECT, None, 0.9)
         if "闲事" in text:
@@ -60,10 +61,13 @@ def test_settled_events_cost_nothing():
     assert r.calls == 0 and r.decisions["a"].by == "classifier"
 
 
-def test_suspect_skips_the_batch_wait():
-    r = run(Scripted(YES, NO), [ev("a", 0, "疑似")])
-    assert r.decisions["a"].action is Action.NOTIFY and r.decisions["a"].at == pytest.approx(1, abs=0.1)
-    assert (r.calls, r.rechecks) == (1, 1)
+def test_suspect_waits_briefly_and_takes_the_pending_batch_along():
+    m = Scripted(YES, {"notify": [2], "digest": []})
+    r = run(m, [ev("b", 0, "拿不准"), ev("a", 1, "疑似")], urgent_wait=2)
+    assert m.sizes == [2, 1]  # 1 秒到，等 2 秒，合着问一次，再单独复核一次
+    assert r.decisions["a"].action is Action.NOTIFY and r.decisions["a"].at == pytest.approx(5, abs=0.1)
+    assert r.decisions["b"].action is Action.RECORD
+    assert (r.calls, r.rechecks) == (2, 1)
 
 
 def test_batch_alarm_is_rechecked_alone_and_can_be_overturned():
@@ -78,6 +82,19 @@ def test_lone_batch_is_not_asked_twice():
     m = Scripted(YES, NO)
     r = run(m, [ev("a", 0, "甲")])
     assert m.sizes == [1] and r.decisions["a"].action is Action.NOTIFY
+
+
+def test_batch_digest_needs_the_classifier_to_agree():
+    class Doubt(Fake):
+        def guess(self, e):
+            from eventsift.classifier import Guess
+
+            return Guess(Route.UNSURE, None, 0.0, 0.01 if "闲聊" in e.summary else 0.6)
+
+    m = Scripted(NO, {"notify": [], "digest": [1, 2]})
+    p = Cascade(m, engine=lambda: RuleEngine([]), classifier=Doubt(), max_wait=8)
+    r = p.run(Stream("x", [ev("a", 0, "闲聊"), ev("b", 1, "账单")], {}))
+    assert (r.decisions["a"].action, r.decisions["b"].action) == (Action.RECORD, Action.DIGEST)
 
 
 def test_every_event_gets_a_decision_under_load():

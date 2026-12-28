@@ -40,7 +40,7 @@ PIPELINES = {
 @cache
 def _classifier() -> Classifier:
     c = Classifier.load()
-    c.guess("预热")
+    c.probs(["预热"])
     return c
 
 

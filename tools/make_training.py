@@ -1,17 +1,25 @@
-"""让本地大模型写分类器的训练语料，输出 training/train.jsonl。
+"""让本地大模型写分类器的训练语料，再用大模型逐句核对，输出 training/train.jsonl。
 
-和测试语料太像的句子会被丢掉。这里只读测试语料来做排除，不会把它写进训练集。
+已经写过的主题会跳过，所以加新主题时只补新的。和测试语料太像的句子会被丢掉：
+这里只读测试语料来做排除，不会把它写进训练集。
+模型服务开多个并发位（llama-server -np 8）会快很多。
 """
 
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+from eventsift.events import Event  # noqa: E402
+from eventsift.models import OpenAICompatible  # noqa: E402
 from eventsift.scenarios import BANKS  # noqa: E402
+from eventsift.triage import SYSTEM, parse, render  # noqa: E402
+
+OUT = Path(__file__).parents[1] / "training" / "train.jsonl"
 
 CLASSES = {
     "urgent": (
@@ -37,41 +45,104 @@ CLASSES = {
     ),
 }
 
+# 带发送人的通知。同一类发送人在急事、正事、广告里都要出现，分类器才不会只认名字
+NOTICES = {
+    "urgent": ["银行发来的盗刷和异地交易提醒，只陈述事实，不带链接", "支付软件提醒账户正在被别人操作", "邮箱或社交账号被别人登录", "航空公司的登机和改签提醒", "铁路的检票和发车提醒",
+               "外卖和快递马上要取消或退回", "打车软件的司机等候提醒", "医院的叫号和家属通知", "手环血压计等健康设备告警", "烟感水浸等家用传感器告警", "气象和地质灾害预警", "考试或招生今天截止", "服务器和云平台告警",
+               "学校和幼儿园通知孩子出事"],
+    "digest": ["银行的账单和收支通知", "支付软件的月度账单", "航空公司几天后的行程确认", "铁路购票成功", "快递到柜", "医院几天后的预约", "学校几周后的安排", "云平台下个月的维护计划"],
+    "ignore": ["冒充银行的诈骗短信，要求点链接或加微信", "冒充快递和电商客服的诈骗，要求点链接或退款", "冒充领导或亲友借钱的诈骗", "银行推销贷款和信用卡", "航空和酒店促销", "外卖和打车软件发券",
+               "医院和体检机构推销", "云平台促销", "健康软件催打卡"],
+}
+# 聊天里语气平静、但正在造成损失的事，上一轮在这里漏过
+CHATS = {
+    "urgent": ["同事发现线上配置或价格弄错，损失正在增加", "朋友提醒你的账号被盗正在骗人", "活动马上开始却缺人缺东西", "发错文件或消息，还来得及补救", "家人问怎么办的危险情况", "邻居提醒你家或你的车出了问题"],
+    "false_urgent": ["同事用吓人的话开玩笑", "催朋友回复不重要的小事", "一惊一乍地说吃喝玩乐"],
+}
+
+
+# 同一主题多写几轮，每轮换一种写法，免得句子都长一个样
+STYLES = {
+    0: "",
+    1: "这一批要像真人随手发的：口语、有省略，有的只有几个字，有的带具体的人名、地点或数字，少用感叹号。",
+    2: "这一批要写不常见的具体情况，避开最容易想到的说法，语气平静，不用“紧急”“立即”“马上”这类词。",
+}
+
 
 def grams(text: str) -> set[str]:
     t = re.sub(r"[\W_]+", "", text)
     return {t[i : i + 2] for i in range(len(t) - 1)} or {t}
 
 
+def jobs():
+    for style in STYLES:
+        for label, (desc, themes) in CLASSES.items():
+            for n, theme in enumerate(themes + CHATS.get(label, [])):
+                yield label, theme, style, desc, "chat", 1000 * style + 100 + n
+        for label, themes in NOTICES.items():
+            for n, theme in enumerate(themes):
+                yield label, theme, style, CLASSES[label][0], "notice", 1000 * style + 200 + n
+
+
+def write(http: httpx.Client, job) -> list[dict]:
+    label, theme, style, desc, kind, seed = job
+    if kind == "notice":
+        form = "每行一条，格式是“发送人：正文”，发送人是机构、应用或设备的名字，2 到 8 个字，尽量各不相同。不写编号，不加解释。"
+    else:
+        form = "口气和说话人各不相同。不写发送人，不写编号，不加解释，每行一条。"
+    prompt = f"写 16 条中文手机消息或通知，主题是“{theme}”。\n要求：{desc}\n每条正文 6 到 35 个字，长短不一，内容不要雷同。{STYLES[style]}{form}"
+    r = http.post("chat/completions", json={"messages": [{"role": "user", "content": prompt}], "temperature": 0.9, "seed": seed, "max_tokens": 700})
+    r.raise_for_status()
+    rows = []
+    for line in r.json()["choices"][0]["message"]["content"].splitlines():
+        text = re.sub(r"^\s*(?:\d+[.、)]|[-*•])\s*", "", line).strip().strip("“”\"")
+        sender = ""
+        if kind == "notice":
+            m = re.match(r"^[【\[]?([^：:】\]]{2,10})[】\]]?\s*[：:]\s*(.+)$", text)
+            if not m:
+                continue
+            sender, text = m.groups()
+        rows.append({"label": label, "theme": theme, "style": style, "sender": sender, "text": text})
+    return rows
+
+
+def check(model: OpenAICompatible, r: dict) -> str:
+    """用正式流水线的提示词单独问一遍，记下大模型自己的判断。"""
+    source = "phone" if r["sender"] else "im"
+    e = Event(id="x", ts=0, source=source, kind="message", channel=r["sender"], sender=r["sender"], summary=r["text"])
+    a = parse(model.chat(SYSTEM, render([e]), 48).text, 1)
+    return a[0].value if a else ""
+
+
 def main(url: str) -> None:
-    held = [grams(i.text) for f in ("chatter", "ignore", "digest", "false_urgent", "urgent") for i in getattr(BANKS["test"], f)]
-    http = httpx.Client(base_url=url, timeout=120)
-    seen, rows, dropped = set(), [], 0
-    for label, (desc, themes) in CLASSES.items():
-        for n, theme in enumerate(themes):
-            prompt = (
-                f"写 16 条中文手机消息或通知的正文，主题是“{theme}”。\n要求：{desc}\n"
-                "每条 6 到 35 个字，长短不一，口气和说话人各不相同，内容不要雷同。不写发送人，不写编号，不加解释，每行一条。"
-            )
-            r = http.post("chat/completions", json={
-                "messages": [{"role": "user", "content": prompt}], "temperature": 0.9, "seed": 100 + n, "max_tokens": 700,
-            })
-            r.raise_for_status()
-            for line in r.json()["choices"][0]["message"]["content"].splitlines():
-                text = re.sub(r"^\s*(?:\d+[.、)]|[-*•])\s*", "", line).strip().strip("“”\"")
-                key = re.sub(r"[\W_]+", "", text)
-                if not 2 <= len(key) <= 60 or key in seen:
-                    continue
-                seen.add(key)
-                g = grams(text)
-                if any(len(g & h) / len(g | h) > 0.35 for h in held):
-                    dropped += 1
-                    continue
-                rows.append({"label": label, "theme": theme, "text": text})
-        print(label, sum(r["label"] == label for r in rows), flush=True)
-    out = Path(__file__).parents[1] / "training" / "train.jsonl"
-    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8")
-    print(f"共 {len(rows)} 条，因与测试语料相似丢掉 {dropped} 条 → {out}")
+    held = [grams(i.text) for f in CLASSES for i in getattr(BANKS["test"], f)]
+    old = [json.loads(x) for x in OUT.read_text("utf-8").splitlines()] if OUT.exists() else []
+    done = {(r["label"], r["theme"], r.get("style", 0)) for r in old}
+    http = httpx.Client(base_url=url, timeout=300)
+    model = OpenAICompatible(url, "local")
+    with ThreadPoolExecutor(8) as pool:
+        new = [r for rows in pool.map(lambda j: write(http, j), [j for j in jobs() if j[:3] not in done]) for r in rows]
+        seen, rows, dropped = set(), [], 0
+        for r in old + new:
+            r.setdefault("sender", "")
+            r.setdefault("style", 0)
+            key = re.sub(r"[\W_]+", "", r["text"])
+            if not 2 <= len(key) <= 60 or key in seen:
+                continue
+            seen.add(key)
+            g = grams(r["text"])
+            if any(len(g & h) / len(g | h) > 0.35 for h in held):
+                dropped += 1
+                continue
+            rows.append(r)
+        todo = [r for r in rows if "model" not in r]
+        for r, verdict in zip(todo, pool.map(lambda r: check(model, r), todo)):
+            r["model"] = verdict
+    OUT.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8", newline="\n")
+    for label in CLASSES:
+        mine = [r["model"] for r in rows if r["label"] == label]
+        print(label, len(mine), {v: mine.count(v) for v in sorted(set(mine))})
+    print(f"共 {len(rows)} 条，新写 {len(new)} 条，因与测试语料相似丢掉 {dropped} 条 → {OUT}")
 
 
 if __name__ == "__main__":

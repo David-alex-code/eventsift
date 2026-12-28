@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 
-from .events import Action
+from .events import Action, strip_counter
 from .pipelines import Run
 from .scenarios import Stream
 
@@ -33,6 +33,8 @@ class Score:
     false_alarms: int = 0  # 提醒了，但不是急事
     repeats: int = 0  # 同一件急事重复提醒
     extra_digest: int = 0  # 闲聊、广告却进了汇总
+    digests: int = 0  # 应该进汇总的正事，重复的不算
+    lost_digest: int = 0  # 其中既没提醒也没进汇总的
     parse_failures: int = 0
     urgent_delay: tuple[float, ...] = ()
     chat_wait: tuple[float, ...] = ()
@@ -48,6 +50,7 @@ def score(run: Run, stream: Stream) -> Score:
     s.chat_wait, s.chat_idle = tuple(run.chat_waits), tuple(run.chat_idle)
     began: dict[str, float] = {}
     alerts: dict[str, list[float]] = {}
+    kept: dict[tuple[str, str], bool] = {}
     for e in stream.events:
         label, d = stream.labels[e.id], run.decisions[e.id]
         s.by_rule += d.by == "rule"
@@ -55,12 +58,16 @@ def score(run: Run, stream: Stream) -> Score:
         if label.incident:
             began.setdefault(label.incident, e.ts)
         s.extra_digest += d.action is Action.DIGEST and label.action in (Action.RECORD, Action.IGNORE)
+        if label.action is Action.DIGEST:
+            key = (e.sender, strip_counter(e.summary))
+            kept[key] = kept.get(key, False) or d.action in (Action.DIGEST, Action.NOTIFY)
         if d.action is Action.NOTIFY:
             s.reminders += 1
             if label.incident:
                 alerts.setdefault(label.incident, []).append(d.at)
             else:
                 s.false_alarms += 1
+    s.digests, s.lost_digest = len(kept), sum(not ok for ok in kept.values())
     s.incidents = len(began)
     s.missed = len(began.keys() - alerts.keys())
     s.repeats = sum(len(v) - 1 for v in alerts.values())
@@ -77,15 +84,15 @@ def table(rows: Iterable[tuple[str, str, Score]], baseline: str = "direct") -> s
     rows = list(rows)
     base = {scene: s.tokens for scene, name, s in rows if name == baseline}
     out = [
-        "| 场景 | 流水线 | 信号 | 模型调用 | Token | 比基线少 | 急事漏报 | 误打扰 | 重复提醒 | 多进汇总 | 急事提醒 P95 | 对话首字 P50 / P95 |",
-        "|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
+        "| 场景 | 流水线 | 信号 | 模型调用 | Token | 比基线少 | 急事漏报 | 误打扰 | 重复提醒 | 多进汇总 | 正事丢失 | 急事提醒 P95 | 对话首字 P50 / P95 |",
+        "|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
     ]
     for scene, name, s in rows:
         b = base.get(scene)
         saved = "—" if name == baseline or not b else f"{1 - s.tokens / b:.1%}"
         out.append(
             f"| {scene} | {name} | {s.events} | {s.calls} | {s.tokens:,} | {saved} | {s.missed}/{s.incidents} "
-            f"| {s.false_alarms} | {s.repeats} | {s.extra_digest} | {_num(percentile(s.urgent_delay, 0.95), ' 秒')} "
+            f"| {s.false_alarms} | {s.repeats} | {s.extra_digest} | {s.lost_digest}/{s.digests} | {_num(percentile(s.urgent_delay, 0.95), ' 秒')} "
             f"| {_num(percentile(s.chat_wait, 0.5))} / {_num(percentile(s.chat_wait, 0.95), ' 秒')} |"
         )
     return "\n".join(out)

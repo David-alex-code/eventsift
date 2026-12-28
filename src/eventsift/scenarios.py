@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 import math
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .corpus import DEV, Bank, Item
+from .corpus_seen import SEEN
 from .corpus_test import TEST
 from .events import Action, Event, read_events, write_events
 
 
-BANKS = {"dev": DEV, "test": TEST}
+# 看过错误的测试语料不能再当测试，并入开发语料
+BANKS = {"dev": Bank(**{f.name: getattr(DEV, f.name) + getattr(SEEN, f.name) for f in fields(Bank)}), "test": TEST}
 
 
 @dataclass(frozen=True)

@@ -192,10 +192,11 @@ class Sift(_Base):
     def on_unsure(self, now: float, e: Event) -> None:
         self.enqueue(now, e)
 
-    def enqueue(self, now: float, e: Event) -> None:
+    def enqueue(self, now: float, e: Event, wait: float | None = None) -> None:
+        """wait 是这一条最多等几秒。到时间后整批一起问，先到的也跟着走。"""
         self.pending.append(e)
-        if len(self.pending) == 1:
-            self._push(now + self.max_wait, ("flush", self._batch_no))
+        if wait is not None or len(self.pending) == 1:
+            self._push(now + (self.max_wait if wait is None else wait), ("flush", self._batch_no))
         if len(self.pending) >= self.max_batch:
             self._flush(now)
 
@@ -221,30 +222,37 @@ class BatchOnly(Sift):
 class Cascade(Sift):
     """规则 → 小分类器 → 大模型。
 
-    疑似急事不等攒批，马上单独问；攒批时被判成急事的，也要单独复核一遍才提醒，
-    因为小模型一次看多条容易误判，只看一条时准得多。
+    疑似急事最多等 urgent_wait 秒，连同已经攒下的一起问；一批里被判成急事的，再单独复核一遍才提醒，
+    因为小模型一次看多条时很少漏掉急事，但容易误报，只看一条时准得多。
     """
 
     name = "cascade"
 
-    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, **kw):
+    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 5.0, min_digest: float = 0.05, **kw):
         super().__init__(model, concurrency, **kw)
-        self.classifier = classifier
+        self.classifier, self.urgent_wait, self.min_digest = classifier, urgent_wait, min_digest
+
+    def reset(self) -> None:
+        super().reset()
+        self._digest: dict[str, float] = {}
 
     def on_unsure(self, now: float, e: Event) -> None:
         t0 = time.perf_counter()
-        g = self.classifier.guess(e.summary)
+        g = self.classifier.guess(e)
+        self._digest[e.id] = g.digest
         now += time.perf_counter() - t0  # 分类器花的时间也算进延迟
         if g.route is Route.SETTLED:
             self.out.decisions[e.id] = Decision(g.action, now, "classifier", f"急事概率 {g.urgent:.2f}")
         else:
-            self._push(now, ("recheck" if g.route is Route.SUSPECT else "enqueue", e))
+            self._push(now, ("suspect" if g.route is Route.SUSPECT else "enqueue", e))
 
     def on_timer(self, now: float, item: object) -> None:
         what, arg = item
         if what == "recheck":
             self.out.rechecks += 1
             self.ask(now, [arg])
+        elif what == "suspect":
+            self.enqueue(now, arg, self.urgent_wait)
         elif what == "enqueue":
             self.enqueue(now, arg)
         else:
@@ -253,5 +261,8 @@ class Cascade(Sift):
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
         if action is Action.NOTIFY and not alone:
             self._push(at, ("recheck", e))
+        elif action is Action.DIGEST and not alone and self._digest[e.id] < self.min_digest:
+            # 一次看多条时，大模型容易把闲聊也列进汇总。分类器也觉得不像正事的就只记录
+            self.out.decisions[e.id] = Decision(Action.RECORD, at, "classifier", "不像正事，不进汇总")
         else:
             super().settle(at, e, action, alone)

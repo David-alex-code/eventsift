@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .events import Action, strip_counter
+from .events import Action, Event, strip_counter
 
 LABELS = ("urgent", "false_urgent", "digest", "ignore", "chatter")
 _URGENT, _DIGEST = LABELS.index("urgent"), LABELS.index("digest")
@@ -27,6 +27,11 @@ _SHOUT = re.compile(r"[!！~～。.…【】\[\]]+")
 def clean(text: str) -> str:
     """去掉感叹号和方括号。训练语料里广告和玩笑几乎句句带感叹号，不去掉分类器就会只看标点。"""
     return _SHOUT.sub(" ", strip_counter(text)).strip()
+
+
+def feature(source: str, sender: str, text: str) -> str:
+    """给分类器看的文本。通知和邮件带上发送人；聊天里的人名没有信息量，不带。"""
+    return clean(f"{sender}：{text}" if sender and source in ("phone", "mail") else text)
 
 
 class Route(StrEnum):
@@ -46,6 +51,7 @@ class Guess:
     route: Route
     action: Action | None
     urgent: float
+    digest: float = 1.0  # 是正事的概率
 
 
 def fit(x: np.ndarray, y: np.ndarray, l2: float = 1.0, steps: int = 400) -> tuple[np.ndarray, np.ndarray]:
@@ -89,17 +95,18 @@ class Classifier:
         np.savez_compressed(path, w=self.w.astype(np.float32), b=self.b.astype(np.float32), thresholds=t)
 
     def probs(self, texts: Sequence[str]) -> np.ndarray:
-        return softmax(self.embed([clean(t) for t in texts]) @ self.w + self.b)
+        """texts 是 feature() 的结果。"""
+        return softmax(self.embed(list(texts)) @ self.w + self.b)
 
-    def guess(self, text: str) -> Guess:
-        return self.route(self.probs([text])[0])
+    def guess(self, e: Event) -> Guess:
+        return self.route(self.probs([feature(e.source, e.sender, e.summary)])[0])
 
     def route(self, p: np.ndarray) -> Guess:
-        urgent = float(p[_URGENT])
+        urgent, digest = float(p[_URGENT]), float(p[_DIGEST])
         if urgent >= self.thresholds.suspect:
-            return Guess(Route.SUSPECT, None, urgent)
+            return Guess(Route.SUSPECT, None, urgent, digest)
         if p[_IDLE].sum() >= self.thresholds.settled:
-            return Guess(Route.SETTLED, Action.RECORD, urgent)
+            return Guess(Route.SETTLED, Action.RECORD, urgent, digest)
         if p[_DIGEST] >= self.thresholds.settled:
-            return Guess(Route.SETTLED, Action.DIGEST, urgent)
-        return Guess(Route.UNSURE, None, urgent)
+            return Guess(Route.SETTLED, Action.DIGEST, urgent, digest)
+        return Guess(Route.UNSURE, None, urgent, digest)
