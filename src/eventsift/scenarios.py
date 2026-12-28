@@ -11,12 +11,16 @@ from pathlib import Path
 from .corpus import DEV, Bank, Item
 from .corpus_seen import SEEN
 from .corpus_seen3 import SEEN3
+from .corpus_seen4 import SEEN4
 from .corpus_test import TEST
 from .events import Action, Event, read_events, write_events
 
 
 # 看过错误的测试语料不能再当测试，并入开发语料
-BANKS = {"dev": Bank(**{f.name: getattr(DEV, f.name) + getattr(SEEN, f.name) + getattr(SEEN3, f.name) for f in fields(Bank)}), "test": TEST}
+BANKS = {
+    "dev": Bank(**{f.name: sum((getattr(b, f.name) for b in (SEEN, SEEN3, SEEN4)), getattr(DEV, f.name)) for f in fields(Bank)}),
+    "test": TEST,
+}
 
 
 @dataclass(frozen=True)

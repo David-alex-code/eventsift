@@ -22,6 +22,13 @@ from eventsift.embed import Embedder  # noqa: E402
 
 AGREE = {"urgent": {"notify"}, "digest": {"digest", "record"}, "ignore": {"record", "digest"}, "false_urgent": {"record"}, "chatter": {"record"}}
 
+# 这几类大模型自己也常被骗，不能因为它判成急事就把训练句子丢掉
+FOOLED = ("命令", "冒充领导", "冒充亲戚", "索要验证码")
+
+
+def usable(r: dict) -> bool:
+    return r["model"] in AGREE[r["label"]] or r["label"] == "ignore" and any(k in r["theme"] for k in FOOLED)
+
 
 class Net(torch.nn.Module):
     """和 embed.Embedder 的计算完全一致，只是能求梯度、能成批算。"""
@@ -73,7 +80,7 @@ def main() -> None:
     rng = np.random.default_rng(a.seed)
 
     rows = [json.loads(x) for x in (ROOT / "training/train.jsonl").read_text("utf-8").splitlines()]
-    rows = [r for r in rows if r["model"] in AGREE[r["label"]]]
+    rows = [r for r in rows if usable(r)]
     base = Embedder(a.base)
     enc = lambda r, named: base.tok.encode(feature("phone" if r["sender"] and named else "im", r["sender"], r["text"]))  # noqa: E731
     named, bare = [enc(r, True) for r in rows], [enc(r, False) for r in rows]

@@ -1,6 +1,6 @@
 [project]
 name = "eventsift"
-version = "0.4.0"
+version = "0.5.0"
 description = "低并发本地模型的事件驱动个人助理框架：先筛选，再问模型"
 readme = "README.md"
 requires-python = ">=3.11"
