@@ -171,6 +171,15 @@ def test_pause_closes_the_sources_and_resume_reopens_them(record):
     until(lambda: rows(store)[-1].get("mark") == "start")
 
 
+def test_resume_waits_while_the_recorder_is_reading(tmp_path):
+    s = Store(tmp_path)
+    s.pause()
+    f = (tmp_path / "paused").open()
+    threading.Timer(0.2, f.close).start()
+    s.resume()
+    assert not s.paused(0)
+
+
 def test_pause_can_end_by_itself(tmp_path):
     s = Store(tmp_path)
     s.pause(until=100)

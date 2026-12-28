@@ -105,7 +105,13 @@ class Store:
         self._paused.write_text("" if until is None else str(until), "utf-8")
 
     def resume(self) -> None:
-        self._paused.unlink(missing_ok=True)
+        for left in reversed(range(20)):
+            try:
+                return self._paused.unlink(missing_ok=True)
+            except PermissionError:  # 采集程序正好在读，等它读完
+                if not left:
+                    raise
+                time.sleep(0.05)
 
     def paused(self, now: float) -> bool:
         try:
