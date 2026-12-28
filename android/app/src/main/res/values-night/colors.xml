@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0c0c0d</color>
+    <color name="card">#1b1b1d</color>
+    <color name="ink">#f5f5f7</color>
+    <color name="soft">#a1a1a6</color>
+    <color name="well">#29292c</color>
+    <color name="hot">#ff5b43</color>
+    <bool name="light">false</bool>
+</resources>
