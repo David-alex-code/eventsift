@@ -71,6 +71,7 @@ def test_reads_codes_but_not_clock_times_or_percentages():
         ("验证码 482913", "验证码 771204"),
         ("周会改到三点", "周会十分钟后开始"),
         ("楼里停水", "电梯坏了"),
+        ("电量不足 5%", "电量剩余 4%，即将自动关机"),
     ],
 )
 def test_new_information_never_reaches_the_model(old, new):

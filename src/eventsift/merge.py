@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from .events import Event
 
 WINDOW = 1800.0  # 从第一次提醒算起。再久就当作新的提醒，免得把“快开始了”并进早上的通知
+COMMON = 2  # 至少有两个共同的字才值得问大模型。急事扎堆时，比较次数少了八成多
 CHOICES = 3  # 最多和几条先前的提醒比。一条约 0.4 秒
 
 # 小模型直接选编号或只答“重复”，要么乱并，要么什么都不敢并；先让它写下各是谁的什么事，就准得多
@@ -40,7 +41,7 @@ _BEFORE = re.compile(r"(?:(?:从|由)[^，,。；;]{0,12}?|(?:原定|原来|原�
 _FIGURE = re.compile(r"(?<![A-Za-z\d.])(?:[A-Za-z]{1,4}-?)?\d+(?:\.\d+)?(?![\d.]*\s*[%％])")  # 百分比每次读数都不同，不算
 _DAY = re.compile(r"今[天日晚早]|明[天日晚早]|后天|(?:周|星期|礼拜)[一二三四五六日天]")
 _OVER = re.compile(r"取消|恢复|解除|作废|不用(?:来|去|管|交)|(?:已|已经)(?:解决|修好|修复|处理|找到|正常)|修好了|没事了|好了")
-_SOON = re.compile(r"(?:分钟|秒)(?:后|内)|(?:马上|即将|就要)(?:开始|开会|断电|停电|出发|起飞|关闭)")
+_SOON = re.compile(r"(?:分钟|秒)(?:后|内)|(?:马上|即将|就要)(?:自动)?(?:关机|重启|开始|开会|断电|停电|出发|起飞|关闭)")
 
 
 def _small(s: str) -> int:
@@ -131,7 +132,7 @@ class Merger:
     def _maybe(self, s: Shown, e: Event) -> bool:
         if not 0 <= e.ts - s.events[0].ts < self.window or any(_who(x) == _who(e) for x in s.events):
             return False  # 同一个人在同一处接着说的，多半是补充，不算换了来源重复
-        return any(_shared(x.summary, e.summary) for x in s.events) and not differs(s.events, e)
+        return any(_shared(x.summary, e.summary) >= COMMON for x in s.events) and not differs(s.events, e)
 
     def add(self, e: Event) -> None:
         with self._lock:

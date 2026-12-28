@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from eventsift.classifier import Classifier  # noqa: E402
 from eventsift.desk import Desk  # noqa: E402
 from eventsift.live import Live  # noqa: E402
+from eventsift.merge import SYSTEM as MERGE_SYSTEM  # noqa: E402
 from eventsift.metrics import score  # noqa: E402
 from eventsift.models import OpenAICompatible  # noqa: E402
 from eventsift.pipelines import Cascade, Decision, Run, warm_up  # noqa: E402
@@ -36,7 +37,7 @@ class Counting:
     interactive = True
 
     def chat(self, *a, **kw):
-        judge = a[0] == SYSTEM
+        judge = a[0] in (SYSTEM, MERGE_SYSTEM)
         try:
             r = self.model.chat(*a, **kw)
         except Exception as err:
@@ -50,11 +51,11 @@ class Counting:
         return r
 
 
-def realtime(model, classifier, stream, gap=None):
+def realtime(model, classifier, stream, gap=None, merge=True):
     run, trouble, began = Run("desk" if gap is None else f"desk，一直聊，隔 {gap:g} 秒", stream.name, model.name, False, 1), [], time.monotonic()
     run.meter = meter = Counting(model, run)
     live = Live(meter, RuleEngine(default_rules()), classifier)
-    desk = Desk(live, lambda o: run.decisions.__setitem__(o.event.id, Decision(o.action, o.event.ts + o.waited, "", o.reason)), trouble.append)
+    desk = Desk(live, lambda o: run.decisions.__setitem__(o.event.id, Decision(o.action, o.event.ts + o.waited, "", o.reason, o.into)), trouble.append, merge=merge)
 
     def at(ts):
         time.sleep(max(0, began + ts - time.monotonic()))
