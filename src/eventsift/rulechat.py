@@ -146,6 +146,14 @@ _ANYONE = re.compile(r"(?:所有|全部|任何|其他|其余|别的)(?:的?人|�
 _ALARM = re.compile(rf"^(?:{TIMED.pattern}|[\d{'一二三四五六七八九十半两'}点分到的钟后前，,\s]|记得|别忘了)*(?:提醒|叫|喊|通知)我(?!一下|一声|就|吧|了)(?!.*(?:消息|通知|邮件|短信|动静|的话|时候)).{{2,}}")
 _ALL = re.compile(r"谁|所有|全部|都|一律|一概|任何")
 _EVERYONE = re.compile(_ALL.pattern + r"|打扰|勿扰|别来|别吵|别烦|安静|静音|别响|别出声")
+# 要静音总得开口。“我在开会呢”“楼上装修吵死了”一个这样的词都没有，小模型却会顺手装上静音，急事就漏了。
+# 只拿它拦静音：说法千变万化，词表总有漏的，提醒和汇总装错了损失小，不值得误伤
+_ASKING = re.compile(
+    r"(?<![特分区告辨])别(?![人的处墅])|不(?:要|用|必|想|准|许|需|看|提醒|弹|响)|甭|勿|免打扰|少(?:给|推|发|来)"
+    r"|静(?:音|默|了|一|下|会)|(?<![好很真太挺])安静|清静|消停|屏蔽|忽略|无视|拉黑|闭嘴|关(?:了|掉|闭|上)|停(?:了|掉|一)"
+    r"|提醒|(?:通知|告诉|叫|喊)我|跟我说|(?:让|给)我看|知道|弹|盯|留意|马上|立刻|立即|赶紧|第一时间|秒"
+    r"|汇总|攒|[收存]着|晚点|稍后|待会|回头|(?:再|一起)(?:说|看)|只|除了|除外|放行|放出来|恢复|取消|作废|算了|删|改|规则|撤"
+)
 # 小模型常常只写“促销”两个字，可促销消息里很少真出现这个词
 _PROMO = re.compile(r"促销|广告|推销|营销|优惠")
 _PROMO_WORDS = (*PROMO, "促销", "优惠", "特价", "立减", "大促", "打折", "红包")
@@ -392,6 +400,15 @@ class RuleChat:
             return Answer("我没听懂这句话该怎么改规则，现有规则没有变。换个说法试试？", "error")
         if plan.op == "chat" or plan.op == "change" and not plan.remove and _ALARM.search(text):
             return Answer("", "chat")
+        if not _ASKING.search(text):
+            if plan.op == "unclear":  # 没提要求，不必追问
+                return Answer("", "chat")
+            if plan.op == "change" and not plan.remove:
+                everything = any(i.do != "notify" and not (i.who or i.about or i.source) for i in plan.add)
+                if everything:
+                    return Answer("想先不被打扰的话，说“都先别提醒”就行。", "unclear")
+                if any(i.do in ("mute", "ignore", "only") for i in plan.add):
+                    return Answer("要静音吗？说一声“某某别提醒”就行。", "unclear")
         if plan.op == "list":
             return Answer(self._listing(now), "list")
         groups = self.groups(now)

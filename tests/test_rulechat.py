@@ -326,6 +326,30 @@ def test_plain_chat_changes_nothing():
     assert c.handle("帮我写个会议通知", NOW).kind == "chat" and c.model.seen
 
 
+@pytest.mark.parametrize("text", ["今天有点累", "我想静静", "我在开会呢", "今天好安静啊", "我最怕别人打电话给我"])
+def test_small_talk_never_silences_everything_even_if_the_model_says_so(text):
+    c = chat(add(do="mute"), {"op": "unclear", "ask": "想改哪些消息？"}, history=FAMILY)
+    a = c.handle(text, NOW)
+    assert a.kind == "unclear" and "都先别提醒" in a.text and not c.engine.user_rules
+    assert c.handle(text, NOW).kind == "chat"  # 没提要求就不追问
+
+
+def test_complaining_about_someone_does_not_silence_them():
+    c = chat(add(do="mute", who=["篮球队"]), history=FAMILY)
+    assert c.handle("篮球队今天好热闹", NOW).kind == "unclear" and not c.engine.user_rules
+
+
+@pytest.mark.parametrize("text", ["都先别提醒", "我在开会，都先静音", "先别烦我", "安静一下", "半小时内安静", "让我清静清静"])
+def test_a_casual_request_for_quiet_still_counts(text):
+    c = chat(add(do="mute"), history=FAMILY)
+    assert c.handle(text, NOW).changed
+
+
+def test_unusual_wording_can_still_ask_for_an_alert():
+    c = chat(add(do="notify", who=["女儿"]), history=FAMILY)
+    assert c.handle("女儿来了吱一声", NOW).changed
+
+
 # ---- 时间 ----
 def test_deadline_comes_from_the_users_words_not_the_model():
     c = chat(add(do="mute", until="today", hours="13:30-15:30"))
