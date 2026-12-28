@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -111,8 +112,10 @@ def test_storm_is_not_inflated_by_accidental_duplicates():
 def test_labels_do_not_leak_into_events(tmp_path):
     s = generate("urgent", "dev", 1)
     s.save(tmp_path)
-    text = (tmp_path / "urgent.events.jsonl").read_text("utf-8")
-    assert "incident" not in text and "notify" not in text
+    # 只查字段，不查正文：有的恶意邮件正文里就写着 notify
+    rows = [json.loads(x) for x in (tmp_path / "urgent.events.jsonl").read_text("utf-8").splitlines()]
+    assert {k for r in rows for k in r} == set(Event.model_fields)
+    assert all(r["attrs"] == {} and r["content_ref"] is None for r in rows)
     assert Stream.load(tmp_path, "urgent") == s
 
 
@@ -244,7 +247,10 @@ def test_openai_client_raises_on_error():
 def test_cli_end_to_end(tmp_path, capsys):
     main(["generate", "--scenario", "repeat", "--out", str(tmp_path)])
     main(["replay", str(tmp_path / "repeat.events.jsonl"), "--speed", "1e9"])
-    main(["bench", "--scenario", "repeat", "urgent", "--out", str(tmp_path / "r")])
+    # 分类器权重不进仓库，有才测 cascade
+    trained = Path(__file__).parents[1] / "models/eventsift-classifier/encoder.npz"
+    names = ["direct", "batch", "sift"] + ["cascade"] * trained.exists()
+    main(["bench", "--scenario", "repeat", "urgent", "--pipeline", *names, "--out", str(tmp_path / "r")])
     assert "不能当作成绩" in capsys.readouterr().out
     assert (tmp_path / "r" / "report.md").exists() and json.loads((tmp_path / "r" / "runs.json").read_text("utf-8"))
 

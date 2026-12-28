@@ -65,6 +65,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--base", type=Path, help="底座模型目录，默认 bge-small-zh-v1.5")
+    ap.add_argument("--freeze", type=int, default=0, help="前几层不训练，底座大时能省时间")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
     torch.manual_seed(a.seed)
@@ -72,14 +74,16 @@ def main() -> None:
 
     rows = [json.loads(x) for x in (ROOT / "training/train.jsonl").read_text("utf-8").splitlines()]
     rows = [r for r in rows if r["model"] in AGREE[r["label"]]]
-    base = Embedder()
+    base = Embedder(a.base)
     enc = lambda r, named: base.tok.encode(feature("phone" if r["sender"] and named else "im", r["sender"], r["text"]))  # noqa: E731
     named, bare = [enc(r, True) for r in rows], [enc(r, False) for r in rows]
     y = np.array([LABELS.index(r["label"]) for r in rows])
     weight = torch.tensor(len(y) / (len(LABELS) * np.bincount(y, minlength=len(LABELS))), dtype=torch.float32)
 
     net = Net(base)
-    opt = torch.optim.AdamW([{"params": net.p, "lr": a.lr}, {"params": net.head.parameters(), "lr": 1e-3}], weight_decay=0.01)
+    for n, q in zip(net.names, net.p):
+        q.requires_grad = int(n.split(".")[2]) >= a.freeze
+    opt = torch.optim.AdamW([{"params": [q for q in net.p if q.requires_grad], "lr": a.lr}, {"params": net.head.parameters(), "lr": 1e-3}], weight_decay=0.01)
     size, steps = 32, a.epochs * (len(y) // 32)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min((s + 1) / (0.1 * steps), max(0.0, 1 - s / steps)))
     t0 = time.time()
@@ -101,7 +105,7 @@ def main() -> None:
         print(f"第 {epoch + 1} 轮 损失 {total / (len(y) // size):.3f}  {time.time() - t0:.0f} 秒", flush=True)
 
     a.out.mkdir(parents=True, exist_ok=True)
-    out = {n: p.detach().numpy().astype(np.float16) for n, p in zip(net.names, net.p)}
+    out = {n: p.detach().numpy().astype(np.float16) for n, p in zip(net.names, net.p) if p.requires_grad}
     out["head.weight"], out["head.bias"] = net.head.weight.detach().numpy().T.astype(np.float32), net.head.bias.detach().numpy().astype(np.float32)
     np.savez(a.out / "encoder.npz", **out)
     print(f"{len(y)} 句，已保存 {a.out / 'encoder.npz'}")

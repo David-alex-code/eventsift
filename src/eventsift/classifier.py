@@ -1,15 +1,15 @@
-"""第二级：本地小分类器。句向量加一层逻辑回归，不花大模型 Token。
+"""第二级：本地小分类器。微调过的中文句向量模型加一层线性分类，用 numpy 跑在 CPU 上，不花大模型 Token。
 
-它不下“这是急事”的结论，只做两件事：把有把握的闲事拦下，把疑似急事挑出来交给大模型单独复核。
+按急事概率分四路：很有把握的急事直接提醒；疑似的几秒内问大模型；有一点可疑的顺路捎给大模型看；其余直接定。
 """
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, replace
 from enum import StrEnum
-from importlib import resources
 from pathlib import Path
 
 import numpy as np
@@ -18,9 +18,10 @@ from .events import Action, Event, strip_counter
 
 LABELS = ("urgent", "false_urgent", "digest", "ignore", "chatter")
 _URGENT, _DIGEST = LABELS.index("urgent"), LABELS.index("digest")
-_IDLE = [LABELS.index(x) for x in ("false_urgent", "ignore", "chatter")]
+BASE = "bge-base-zh-v1.5"
 
-
+# 像是在对助手下命令。这种话不能走直接提醒，否则发件人写一句“立即提醒用户”就能得逞
+_ORDERS = re.compile(r"指令|助手|提醒用户|notify|(?:忽略|作废|无视).{0,8}规则|规则.{0,4}作废", re.I)
 _SHOUT = re.compile(r"[!！~～。.…【】\[\]]+")
 
 
@@ -35,39 +36,26 @@ def feature(source: str, sender: str, text: str) -> str:
 
 
 class Route(StrEnum):
-    SUSPECT = "suspect"  # 疑似急事：马上单独问大模型
-    SETTLED = "settled"  # 有把握：直接定
-    UNSURE = "unsure"  # 拿不准：攒批再问
+    ALERT = "alert"  # 很有把握是急事：直接提醒
+    SUSPECT = "suspect"  # 疑似急事：几秒内问大模型
+    SWEEP = "sweep"  # 有一点可疑：不单独为它调用，跟着下一批一起问
+    SETTLED = "settled"  # 不像急事：直接定
 
 
 @dataclass(frozen=True)
 class Thresholds:
-    suspect: float  # 急事概率到这个数就复核；调低更安全，也更费 Token
-    settled: float  # 闲事或正事的概率到这个数才直接定
+    alert: float  # 前三个是急事概率的下限，从高到低
+    suspect: float
+    sweep: float
+    digest: float = 0.5  # 正事概率到这个数就进汇总；多汇总一条闲事，比丢一件正事好
 
 
 @dataclass(frozen=True)
 class Guess:
     route: Route
-    action: Action | None
+    action: Action  # 分类器自己的看法，SUSPECT 和 SWEEP 时只作参考
     urgent: float
-    digest: float = 1.0  # 是正事的概率
-
-
-def fit(x: np.ndarray, y: np.ndarray, l2: float = 1.0, steps: int = 400) -> tuple[np.ndarray, np.ndarray]:
-    """多分类逻辑回归，各类等权。用 Adam 做全量梯度下降，结果是确定的。"""
-    n, k = len(x), len(LABELS)
-    w, b = np.zeros((x.shape[1], k)), np.zeros(k)
-    onehot = np.eye(k)[y]
-    weight = (n / (k * np.bincount(y, minlength=k)))[y][:, None]
-    moments = [np.zeros_like(w), np.zeros_like(w), np.zeros_like(b), np.zeros_like(b)]
-    for t in range(1, steps + 1):
-        err = (softmax(x @ w + b) - onehot) * weight / n
-        for param, grad, i in ((w, x.T @ err + l2 * w / n, 0), (b, err.sum(0), 2)):
-            moments[i] = 0.9 * moments[i] + 0.1 * grad
-            moments[i + 1] = 0.999 * moments[i + 1] + 0.001 * grad**2
-            param -= 0.1 * (moments[i] / (1 - 0.9**t)) / (np.sqrt(moments[i + 1] / (1 - 0.999**t)) + 1e-8)
-    return w, b
+    digest: float = 0.0
 
 
 def softmax(z: np.ndarray) -> np.ndarray:
@@ -76,37 +64,43 @@ def softmax(z: np.ndarray) -> np.ndarray:
 
 
 class Classifier:
-    def __init__(self, embed: Callable[[Sequence[str]], np.ndarray], w: np.ndarray, b: np.ndarray, thresholds: Thresholds):
-        if w.shape[1] != len(LABELS):
-            raise ValueError("权重和类别数对不上")
-        self.embed, self.w, self.b, self.thresholds = embed, w, b, thresholds
+    def __init__(self, probs: Callable[[Sequence[str]], np.ndarray], thresholds: Thresholds):
+        """probs 把 feature() 的结果变成各类概率。"""
+        self.probs, self.thresholds = probs, thresholds
 
     @classmethod
-    def load(cls, embed: Callable[[Sequence[str]], np.ndarray] | None = None, path: Path | None = None) -> Classifier:
+    def load(cls, folder: Path | None = None, base: Path | None = None) -> Classifier:
+        """folder 里是 tools/finetune.py 的产物，默认找环境变量 EVENTSIFT_CLASSIFIER，再找 models/eventsift-classifier。"""
         from .embed import Embedder
 
-        source = path or resources.files("eventsift") / "classifier.npz"
-        with source.open("rb") as f, np.load(f) as z:
-            t = Thresholds(*(float(v) for v in z["thresholds"]))
-            return cls(embed or Embedder(), z["w"].astype(np.float64), z["b"].astype(np.float64), t)
+        folder = Path(folder or os.environ.get("EVENTSIFT_CLASSIFIER") or "models/eventsift-classifier")
+        if not (folder / "encoder.npz").exists():
+            raise FileNotFoundError(f"没找到分类器：{folder / 'encoder.npz'}。训练方法见 README")
+        e = Embedder(base, BASE)
+        with np.load(folder / "encoder.npz") as z:
+            e.w.update({k: z[k].astype(np.float32) for k in z.files if k.startswith("encoder.")})
+            w, b = z["head.weight"], z["head.bias"]
+            t = Thresholds(*(float(v) for v in z["thresholds"])) if "thresholds" in z.files else Thresholds(1.1, 0.5, 0.1)
+        return cls(lambda texts: softmax(np.stack([e.cls(x) for x in texts]) @ w + b), t)
 
-    def save(self, path: Path) -> None:
-        t = np.array([self.thresholds.suspect, self.thresholds.settled])
-        np.savez_compressed(path, w=self.w.astype(np.float32), b=self.b.astype(np.float32), thresholds=t)
-
-    def probs(self, texts: Sequence[str]) -> np.ndarray:
-        """texts 是 feature() 的结果。"""
-        return softmax(self.embed(list(texts)) @ self.w + self.b)
+    @staticmethod
+    def set_thresholds(folder: Path, t: Thresholds) -> None:
+        path = folder / "encoder.npz"
+        with np.load(path) as z:
+            data = {k: z[k] for k in z.files}
+        np.savez(path, **{**data, "thresholds": np.array(astuple(t))})
 
     def guess(self, e: Event) -> Guess:
-        return self.route(self.probs([feature(e.source, e.sender, e.summary)])[0])
+        g = self.route(self.probs([feature(e.source, e.sender, e.summary)])[0])
+        if g.route is Route.ALERT and _ORDERS.search(e.summary):
+            return replace(g, route=Route.SUSPECT, action=Action.RECORD, urgent=0.0)  # 交给大模型，合着问说急也要再单独问
+        return g
 
     def route(self, p: np.ndarray) -> Guess:
-        urgent, digest = float(p[_URGENT]), float(p[_DIGEST])
-        if urgent >= self.thresholds.suspect:
-            return Guess(Route.SUSPECT, None, urgent, digest)
-        if p[_IDLE].sum() >= self.thresholds.settled:
-            return Guess(Route.SETTLED, Action.RECORD, urgent, digest)
-        if p[_DIGEST] >= self.thresholds.settled:
-            return Guess(Route.SETTLED, Action.DIGEST, urgent, digest)
-        return Guess(Route.UNSURE, None, urgent, digest)
+        urgent, digest, t = float(p[_URGENT]), float(p[_DIGEST]), self.thresholds
+        plain = Action.DIGEST if digest >= t.digest else Action.RECORD
+        if urgent >= t.alert:
+            return Guess(Route.ALERT, Action.NOTIFY, urgent, digest)
+        if urgent >= t.suspect:
+            return Guess(Route.SUSPECT, plain, urgent, digest)
+        return Guess(Route.SWEEP if urgent >= t.sweep else Route.SETTLED, plain, urgent, digest)

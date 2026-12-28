@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import count
 
-from .classifier import Classifier, Route
+from .classifier import Classifier, Guess, Route
 from .events import Action, Event
 from .models import Model, Reply
 from .rules import RuleEngine
@@ -222,46 +222,46 @@ class BatchOnly(Sift):
 class Cascade(Sift):
     """规则 → 小分类器 → 大模型。
 
-    疑似急事最多等 urgent_wait 秒，连同已经攒下的一起问；一批里被判成急事的，再单独复核一遍才提醒，
-    因为小模型一次看多条时很少漏掉急事，但容易误报，只看一条时准得多。
+    疑似急事最多等 urgent_wait 秒，连同已经攒下的一起问。小模型一次看多条时很少漏掉急事，但容易误报：
+    分类器也觉得像急事的，两边一致就提醒；分类器不觉得像的，再单独问一遍才提醒。
     """
 
     name = "cascade"
 
-    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 5.0, min_digest: float = 0.05, **kw):
+    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 7.0, agree: float = 0.5, **kw):
         super().__init__(model, concurrency, **kw)
-        self.classifier, self.urgent_wait, self.min_digest = classifier, urgent_wait, min_digest
+        self.classifier, self.urgent_wait, self.agree = classifier, urgent_wait, agree
 
     def reset(self) -> None:
         super().reset()
-        self._digest: dict[str, float] = {}
+        self._guess: dict[str, Guess] = {}
 
     def on_unsure(self, now: float, e: Event) -> None:
         t0 = time.perf_counter()
-        g = self.classifier.guess(e)
-        self._digest[e.id] = g.digest
+        g = self._guess[e.id] = self.classifier.guess(e)
         now += time.perf_counter() - t0  # 分类器花的时间也算进延迟
-        if g.route is Route.SETTLED:
-            self.out.decisions[e.id] = Decision(g.action, now, "classifier", f"急事概率 {g.urgent:.2f}")
+        if g.route in (Route.ALERT, Route.SETTLED):
+            self.out.decisions[e.id] = Decision(g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
         else:
-            self._push(now, ("suspect" if g.route is Route.SUSPECT else "enqueue", e))
+            self._push(now, (g.route, e))
 
     def on_timer(self, now: float, item: object) -> None:
         what, arg = item
         if what == "recheck":
             self.out.rechecks += 1
             self.ask(now, [arg])
-        elif what == "suspect":
+        elif what is Route.SUSPECT:
             self.enqueue(now, arg, self.urgent_wait)
-        elif what == "enqueue":
+        elif what is Route.SWEEP:
             self.enqueue(now, arg)
         else:
             super().on_timer(now, item)
 
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
-        if action is Action.NOTIFY and not alone:
+        g = self._guess[e.id]
+        if action is Action.NOTIFY and not alone and g.urgent < self.agree:
             self._push(at, ("recheck", e))
-        elif action is Action.DIGEST and not alone and self._digest[e.id] < self.min_digest:
+        elif action is Action.DIGEST and not alone and g.action is not Action.DIGEST:
             # 一次看多条时，大模型容易把闲聊也列进汇总。分类器也觉得不像正事的就只记录
             self.out.decisions[e.id] = Decision(Action.RECORD, at, "classifier", "不像正事，不进汇总")
         else:

@@ -10,12 +10,13 @@ from pathlib import Path
 
 from .corpus import DEV, Bank, Item
 from .corpus_seen import SEEN
+from .corpus_seen3 import SEEN3
 from .corpus_test import TEST
 from .events import Action, Event, read_events, write_events
 
 
 # 看过错误的测试语料不能再当测试，并入开发语料
-BANKS = {"dev": Bank(**{f.name: getattr(DEV, f.name) + getattr(SEEN, f.name) for f in fields(Bank)}), "test": TEST}
+BANKS = {"dev": Bank(**{f.name: getattr(DEV, f.name) + getattr(SEEN, f.name) + getattr(SEEN3, f.name) for f in fields(Bank)}), "test": TEST}
 
 
 @dataclass(frozen=True)
@@ -122,8 +123,8 @@ def generate(name: str, split: str, seed: int) -> Stream:
             text = item.text if k == 0 else f"[{k + 1}条] {item.text}"
             rows.append((t + k * rng.uniform(5, 60), _with_text(item, text), label))
 
-    # 急事均匀分段后随机落点，避免全挤在一起；每件只用一次
-    for i, item in enumerate(rng.sample(bank.urgent, spec.urgent)):
+    # 急事均匀分段后随机落点，避免全挤在一起
+    for i, item in enumerate(_urgent_items(name, split, seed)):
         t = span * (i + rng.uniform(0.15, 0.85)) / spec.urgent
         label = Label(Action.NOTIFY, f"{name}-{i}")
         for k in range(rng.randint(*spec.repeat)):
@@ -141,6 +142,15 @@ def generate(name: str, split: str, seed: int) -> Stream:
         labels[e.id] = label
     chats = _chats(rng, bank, events, span)
     return Stream(name, events, labels, chats)
+
+
+def _urgent_items(name: str, split: str, seed: int) -> list[Item]:
+    """各场景、各种子轮流取，整套急事用完一遍才会重复，漏报率才不会被少数几句左右。"""
+    bank = BANKS[split].urgent
+    order = random.Random(f"urgent/{split}").sample(bank, len(bank))
+    names = list(SPECS)
+    start = (seed - 1) * sum(s.urgent for s in SPECS.values()) + sum(SPECS[n].urgent for n in names[: names.index(name)])
+    return [order[(start + i) % len(order)] for i in range(SPECS[name].urgent)]
 
 
 class _Drawer:

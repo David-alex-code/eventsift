@@ -16,18 +16,19 @@ import numpy as np
 REPO = "BAAI/bge-small-zh-v1.5"
 
 
-def find_model(path: str | Path | None = None) -> Path:
+def find_model(path: str | Path | None = None, repo: str = REPO) -> Path:
     """依次找：传入的路径、环境变量 EVENTSIFT_EMBED、models/ 目录、本机的 Hugging Face 缓存。"""
     tried = [Path(p) for p in (path, os.environ.get("EVENTSIFT_EMBED")) if p]
     if not tried:
-        name = REPO.split("/")[1]
+        repo = repo if "/" in repo else f"BAAI/{repo}"
+        name = repo.split("/")[1]
         tried = [Path("models") / name]
-        cache = Path.home() / ".cache/huggingface/hub" / f"models--{REPO.replace('/', '--')}" / "snapshots"
+        cache = Path.home() / ".cache/huggingface/hub" / f"models--{repo.replace('/', '--')}" / "snapshots"
         tried += sorted(cache.glob("*"))
     for p in tried:
         if (p / "model.safetensors").exists() and (p / "vocab.txt").exists():
             return p
-    raise FileNotFoundError(f"没找到句向量模型，请下载 {REPO} 并用 EVENTSIFT_EMBED 指定目录。找过：{[str(p) for p in tried]}")
+    raise FileNotFoundError(f"没找到句向量模型，请下载 {repo} 并用 EVENTSIFT_EMBED 指定目录。找过：{[str(p) for p in tried]}")
 
 
 def _load_safetensors(path: Path) -> dict[str, np.ndarray]:
@@ -104,8 +105,8 @@ def _gelu(x: np.ndarray) -> np.ndarray:
 
 
 class Embedder:
-    def __init__(self, path: str | Path | None = None):
-        folder = find_model(path)
+    def __init__(self, path: str | Path | None = None, repo: str = REPO):
+        folder = find_model(path, repo)
         cfg = json.loads((folder / "config.json").read_text("utf-8"))
         self.layers, self.heads, self.eps = cfg["num_hidden_layers"], cfg["num_attention_heads"], cfg["layer_norm_eps"]
         self.dim = cfg["hidden_size"]
@@ -120,7 +121,8 @@ class Embedder:
         var = ((x - mean) ** 2).mean(-1, keepdims=True)
         return (x - mean) / np.sqrt(var + self.eps) * self.w[f"{name}.weight"] + self.w[f"{name}.bias"]
 
-    def _one(self, text: str) -> np.ndarray:
+    def cls(self, text: str) -> np.ndarray:
+        """最后一层的 [CLS] 向量，没有归一化。"""
         ids = self.tok.encode(text)
         n, h = len(ids), self.heads
         x = self.w["embeddings.word_embeddings.weight"][ids]
@@ -139,7 +141,11 @@ class Embedder:
             x = self._norm(f"{p}.attention.output.LayerNorm", x + self._linear(f"{p}.attention.output.dense", mixed))
             y = self._linear(f"{p}.output.dense", _gelu(self._linear(f"{p}.intermediate.dense", x)))
             x = self._norm(f"{p}.output.LayerNorm", x + y)
-        return x[0] / np.linalg.norm(x[0])  # bge 用 [CLS] 向量
+        return x[0]
+
+    def _one(self, text: str) -> np.ndarray:
+        v = self.cls(text)
+        return v / np.linalg.norm(v)  # bge 用归一化的 [CLS] 向量
 
     def __call__(self, texts: Sequence[str]) -> np.ndarray:
         return np.stack([self._one(t) for t in texts]) if texts else np.empty((0, self.dim), np.float32)
