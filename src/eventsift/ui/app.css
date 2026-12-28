@@ -74,6 +74,15 @@ section ul { max-width: 520px; margin: auto; }
 .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who time { flex: none; font-variant-numeric: tabular-nums; }
 .what { text-wrap: pretty; font-size: 17px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; user-select: text; }
+.from { display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin: -4px 0 -4px auto; border-radius: 9px; align-self: center; color: var(--soft); transition: background .2s; }
+.from:hover, .open .from { background: var(--well); }
+.from svg { width: 16px; height: 16px; }
+.rest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .42s var(--spring); }
+.open .rest { grid-template-rows: 1fr; }
+.rest > div { overflow: hidden; visibility: hidden; transition: visibility .3s; }
+.open .rest > div { visibility: visible; }
+.rest p { font-size: 14px; line-height: 1.45; padding-top: 9px; overflow-wrap: anywhere; user-select: text; }
+.rest span { color: var(--soft); margin-right: 8px; }
 .done { align-self: center; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); transition: background .2s, color .2s; }
 .done svg { width: 19px; height: 19px; }
 .done:hover { background: var(--well); color: var(--ink); }

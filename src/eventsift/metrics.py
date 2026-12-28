@@ -36,6 +36,8 @@ class Score:
     digests: int = 0  # 应该进汇总的正事，重复的不算
     lost_digest: int = 0  # 其中既没提醒也没进汇总的
     parse_failures: int = 0
+    merged: int = 0  # 收进先前提醒里的
+    wrong_merged: int = 0  # 其中其实是另一件事的
     urgent_delay: tuple[float, ...] = ()
     chat_wait: tuple[float, ...] = ()
     chat_idle: tuple[float, ...] = ()
@@ -61,7 +63,10 @@ def score(run: Run, stream: Stream) -> Score:
         if label.action is Action.DIGEST:
             key = (e.sender, strip_counter(e.summary))
             kept[key] = kept.get(key, False) or d.action in (Action.DIGEST, Action.NOTIFY)
-        if d.action is Action.NOTIFY:
+        if d.into:
+            s.merged += 1
+            s.wrong_merged += label.incident is None or label.incident != stream.labels[d.into].incident
+        elif d.action is Action.NOTIFY:
             s.reminders += 1
             if label.incident:
                 alerts.setdefault(label.incident, []).append(d.at)

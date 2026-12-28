@@ -224,6 +224,14 @@ class App:
 
     def _outcome(self, o: Outcome) -> None:
         row = item(o) if o.action in (Action.NOTIFY, Action.DIGEST) else None
+        if o.into:
+            with self._lock:
+                if first := next((x for x in self.alerts if x["id"] == o.into), None):
+                    first.setdefault("more", []).append(row)
+                else:  # 那条已经划掉了，不再打扰，但也别让这条悄悄没了
+                    self.digest.appendleft(row)
+                self._push(f"data: {json.dumps({'type': 'out', 'id': o.event.id, 'family': family(o.event), 'action': 'merge' if first else 'digest', 'into': o.into, 'item': row}, ensure_ascii=False)}\n\n")
+            return
         with self._lock:
             if row:
                 (self.alerts if o.action is Action.NOTIFY else self.digest).appendleft(row)
@@ -515,9 +523,9 @@ def _die_together(p: subprocess.Popen) -> int | None:
     return job
 
 
-# 三个槽位只用来各记住一段固定的提示词，同一时刻仍然只发一个请求。分小块读，用户说话时才能很快停下。
+# 四个槽位只用来各记住一段固定的提示词，同一时刻仍然只发一个请求。分小块读，用户说话时才能很快停下。
 # 关掉内存里的提示词缓存：它默认会涨到 8GB，而各占一个槽位以后已经用不上
-_SERVER = ("-np", "3", "-kvu", "-b", "128", "-ub", "128", "--cache-ram", "0", "--ctx-checkpoints", "4")
+_SERVER = ("-np", "4", "-kvu", "-b", "128", "-ub", "128", "--cache-ram", "0", "--ctx-checkpoints", "4")
 
 
 class LocalModel:
