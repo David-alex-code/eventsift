@@ -2,7 +2,7 @@
 
 让一次只能处理一两个请求的本地模型，也能全天接收消息、邮件、语音和屏幕信号：**先筛选，再决定要不要问模型。**
 
-> 早期原型（0.7.0）。已能接收这台电脑的通知和系统状态，麦克风还差语音识别没有验证。**成绩都来自合成数据**，真实信号只验证过能接通，没有评测过准不准。对话抢占、桌面端和安卓端还没有做，请不要用它处理真正重要的提醒。
+> 早期原型（0.7.1）。已能接收这台电脑的通知、系统状态和麦克风语音。**成绩都来自合成数据**，真实信号只验证过能接通，没有评测过准不准。对话抢占、桌面端和安卓端还没有做，请不要用它处理真正重要的提醒。
 
 ## 最新成绩
 
@@ -92,9 +92,13 @@ eventsift live --verbose --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8
 |---|---|---|---|
 | 电脑通知 | `notifications` | 通知中心里新弹出的通知 | 真机跑通 |
 | 系统状态（本机） | `system` | 前台应用、CPU、内存、电量、磁盘 | 真机跑通；低电量和磁盘告警只有单元测试 |
-| 麦克风（外部硬件） | `microphone` | 录音、切句，再转成文字 | 真机能录音；**语音识别还没有用真模型试过** |
+| 麦克风（外部硬件） | `microphone` | 录音、切句，再转成文字 | 真机能录音，合成语音全链路跑通；**还没有用真人说话试过** |
 
-默认只开前两种，麦克风要写明才会打开：`--source notifications system microphone`。`--list-mics` 列出麦克风，`--mic` 选用哪个。语音识别需要 `pip install -e ".[voice]"`，并把 SenseVoice 的 `model.int8.onnx` 和 `tokens.txt` 放进 `models/sense-voice`。
+默认只开前两种，麦克风要写明才会打开：`--source notifications system microphone`。`--list-mics` 列出麦克风，`--mic` 选用哪个。
+
+麦克风需要先装语音识别：运行 `pip install -e ".[voice]"`，下载 [SenseVoice 模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2)（163MB），把里面的 `model.int8.onnx` 和 `tokens.txt` 放进 `models/sense-voice`。识别在 CPU 上进行，不占显存。模型有自己的许可证，见 [FunASR](https://github.com/modelscope/FunASR#license)。
+
+用系统自带的中文语音念了 18 句调试语料，加轻微底噪，按真实时间送进麦克风这一环：字错率 0.7%，急事漏报 0/10，误打扰 0/8，从说完到提醒最慢 8.2 秒。合成语音比真人在房间里说话清楚得多，句子也是调试用的，**不算正式成绩**；复现用 `tools/bench_voice.py`。
 
 - **互不阻塞：** 规则和分类器当场判断，要问大模型的另外排队，后面来的急事不用等。用合成信号按真实时间放了两段（每分钟约 120 条，中途插两句闲聊），结果与 `cascade` 相同：漏报 1/24，最慢 7.3 秒。用的是调试语料，不算正式成绩；复现用 `tools/bench_desk.py`。
 - **出错时宁可多提醒：** 大模型连不上时，疑似急事直接提醒；某个信号源断了会告诉你，其他的继续工作。

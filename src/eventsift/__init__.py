@@ -3,5 +3,5 @@
 from .events import Action, Event, read_events, write_events
 from .rules import Rule, RuleEngine, Verdict, default_rules
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 __all__ = ["Action", "Event", "Rule", "RuleEngine", "Verdict", "default_rules", "read_events", "write_events"]
