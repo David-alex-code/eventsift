@@ -138,7 +138,7 @@ def cmd_live(a: argparse.Namespace) -> None:
     desk = Desk(live, show, lambda s: say(f"！{s}"))
     for s in sources:
         desk.attach(s)
-    say(f"正在接收：{'、'.join(s.title for s in sources)}。直接说话可以改规则，输入“汇总”看攒下的正事，“退出”结束。")
+    say(f"正在接收：{'、'.join(s.title for s in sources)}。在这里打字可以改规则（麦克风听到的不算），输入“汇总”看攒下的正事，“退出”结束。")
     try:
         if a.seconds:
             time.sleep(a.seconds)
