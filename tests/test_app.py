@@ -116,6 +116,16 @@ def test_dead_source_and_dead_model_are_visible(make):
     assert app.say("别吵我")["kind"] == "error" and app.model_state == "error"
 
 
+def test_nothing_is_connected_when_nobody_can_judge(tmp_path):
+    def missing():
+        raise FileNotFoundError("没找到分类器")
+
+    app = App(lambda name, a: Feed("随便一条"), missing, None, ["notifications"])
+    app.start(lambda: None)
+    until(lambda: app.sources["notifications"]["state"] == "error")
+    assert not app.alerts and app.desk is None
+
+
 def test_rule_shows_what_it_silences_and_can_be_undone_or_deleted(make):
     app = make(Feed("急事"), Llm('{"op":"change","add":[{"do":"mute","who":["小明"]}]}'))
     until(lambda: app.alerts)

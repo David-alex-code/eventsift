@@ -140,9 +140,15 @@ class Desk:
                         break
                     self._wake.wait(left)
                 self._pending.sort(key=lambda w: w.due)  # 装不下时，快到时间的先问
-                batch, self._pending = self._pending[: self.max_batch], self._pending[self.max_batch :]
+                ready = self._pending
+                if self.model_coming() and not self._closing:  # 等不及的先走，刚来的接着等
+                    ready = [w for w in ready if time.monotonic() - w.came >= self.patience]
+                batch = ready[: self.max_batch]
+                self._pending = [w for w in self._pending if w not in batch]
                 if not batch:
-                    return  # 只有正在关闭、又没有剩下的，才会走到这里
+                    if self._closing:
+                        return
+                    continue
             self._ask(batch)
 
     def _ask(self, batch: Sequence[_Waiting]) -> None:

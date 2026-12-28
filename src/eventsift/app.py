@@ -124,6 +124,12 @@ class App:
             self.live.classifier = self._load_classifier()
         except FileNotFoundError as err:
             self.trouble(str(err))
+            while self.model_state == "loading":
+                time.sleep(0.2)
+            if self.live.model is None:  # 谁也判断不了，硬接上只会每条都弹
+                for n in self.sources:
+                    self._set_source(n, "error", "缺少分类器和大模型，没法判断急不急")
+                return
         self.desk = Desk(self.live, self._outcome, self.trouble, model_coming=lambda: self.model_state == "loading")
         if self.demo:
             for n in self.sources:
@@ -182,7 +188,7 @@ class App:
     def abandoned(self) -> bool:
         """窗口关了几秒没回来。刷新页面不算。"""
         with self._lock:
-            return not self._clients and time.monotonic() - self.empty_since > (4 if self.ever_seen else 60)
+            return not self._clients and time.monotonic() - self.empty_since > (15 if self.ever_seen else 60)
 
     def trouble(self, text: str) -> None:
         self.send("trouble", text=text)
@@ -425,12 +431,29 @@ def flasher(title: str = "eventsift") -> Callable[[], None]:
 
 
 # ---- 本机大模型 ----
+def _die_together(p: subprocess.Popen) -> int | None:
+    """让子进程跟着本程序一起结束，哪怕本程序是被强行关掉的。否则它会一直占着显存。"""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    k = ctypes.WinDLL("kernel32")
+    k.CreateJobObjectW.restype = ctypes.c_void_p
+    job = k.CreateJobObjectW(None, None)
+    info = (ctypes.c_byte * 144)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION，64 位下 144 字节
+    ctypes.c_uint32.from_buffer(info, 16).value = 0x2000  # 句柄关闭时结束作业里的进程
+    if k.SetInformationJobObject(ctypes.c_void_p(job), 9, info, len(info)):
+        k.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(p._handle)))
+    return job
+
+
 class LocalModel:
     """已经有模型服务就直接用；没有，但 models 里放着 llama.cpp 和模型文件，就启动一个。"""
 
     def __init__(self, base_url: str, name: str = "", key: str = "", extra: dict | None = None, folder: Path = Path("models")):
         self.base_url, self.name, self.key, self.extra, self.folder = base_url.rstrip("/"), name, key, extra, folder
         self.process: subprocess.Popen | None = None
+        self._job: int | None = None
 
     def _ask(self) -> str | None:
         try:
@@ -448,6 +471,7 @@ class LocalModel:
                 [str(exe), "-m", str(weights[0]), "--host", "127.0.0.1", "--port", str(url.port or 80), "-c", "8192", "-np", "1", "-ngl", "99", "--reasoning", "off"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )  # fmt: skip
+            self._job = _die_together(self.process)
             end = time.monotonic() + 90
             while not name and time.monotonic() < end and self.process.poll() is None:
                 time.sleep(0.5)

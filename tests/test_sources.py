@@ -117,6 +117,17 @@ def test_suspects_do_not_wait_forever():
     assert got["疑似"].action is N
 
 
+def test_only_the_ones_that_waited_too_long_go_ahead():
+    d, got, _ = desk(None, model_coming=lambda: True, patience=0.4)
+    d.emit(ev("疑 早"))
+    time.sleep(0.3)
+    d.emit(ev("疑 晚"))
+    until(lambda: got)
+    assert list(got) == ["疑 早"]
+    d.close()
+    assert len(got) == 2
+
+
 def test_closing_finishes_everything_already_received():
     d, got, _ = desk(Llm('{"notify":[],"digest":[]}'), urgent_wait=60, max_wait=60, max_batch=4)
     for i in range(11):

@@ -179,7 +179,14 @@ def cmd_app(a: argparse.Namespace) -> None:
 
         demo = Demo(a.demo, a.speed)
     model = LocalModel(a.base_url, a.model or "", os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None)
-    app = App(make, _classifier, None if demo else a.rules, a.source, demo)
+    try:
+        app = App(make, _classifier, None if demo else a.rules, a.source, demo)
+    except ValueError as err:  # 规则文件坏了
+        if sys.stderr is None:  # 双击启动时没有命令行窗口，要弹窗说明
+            import ctypes
+
+            ctypes.WinDLL("user32").MessageBoxW(None, str(err), "eventsift", 0x10)
+        raise SystemExit(str(err)) from None
     server, url = serve(app, a.port)
     app.start((lambda: None) if a.no_model else model)
     try:
@@ -188,9 +195,15 @@ def cmd_app(a: argparse.Namespace) -> None:
             threading.Event().wait(a.seconds)
         else:
             app.flash = flasher()
-            open_window(url)
-            while not app.abandoned:
+            window, began = open_window(url), time.monotonic()
+            while True:
                 time.sleep(0.5)
+                if window and window.poll() is not None:
+                    if time.monotonic() - began > 5:
+                        break  # 窗口关了
+                    window = None  # 一开就退，说明转交给了已有的浏览器，只能看页面还在不在
+                if not window and app.abandoned:
+                    break
     except KeyboardInterrupt:
         pass
     finally:

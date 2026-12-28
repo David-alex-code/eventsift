@@ -63,7 +63,8 @@ const flow = (() => {
   function decide(id, action, land) {
     const d = dots.get(id);
     if (!d || document.hidden) { dots.delete(id); land(null); return; }
-    d.fate = action; d.land = land; wake();
+    let landed = false; d.fate = action; d.land = x => { if (!landed) { landed = true; land(x); } }; wake();
+    if (action === "notify") setTimeout(() => d.land(null), 1600);  // 动画万一卡住，提醒也得出来
   }
   function settle(d, dt) {
     d.t += dt;
