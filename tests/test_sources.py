@@ -95,6 +95,28 @@ def test_suspects_still_alert_when_the_model_fails(answer):
     assert got["疑似"].action is N and got["弱一点"].action is R and trouble
 
 
+def test_suspects_wait_for_a_model_that_is_still_starting():
+    coming = [True]
+    d, got, _ = desk(None, model_coming=lambda: coming[0])
+    d.emit(ev("疑似闲聊"))
+    d.emit(ev("急事"))
+    until(lambda: "急事" in got)
+    time.sleep(0.3)
+    assert "疑似闲聊" not in got
+    d.live.model, coming[0] = Llm('{"notify":[],"digest":[]}'), False
+    until(lambda: got.get("疑似闲聊"))
+    d.close()
+    assert got["疑似闲聊"].action is R
+
+
+def test_suspects_do_not_wait_forever():
+    d, got, _ = desk(None, model_coming=lambda: True, patience=0.3)
+    d.emit(ev("疑似"))
+    until(lambda: got)
+    d.close()
+    assert got["疑似"].action is N
+
+
 def test_closing_finishes_everything_already_received():
     d, got, _ = desk(Llm('{"notify":[],"digest":[]}'), urgent_wait=60, max_wait=60, max_batch=4)
     for i in range(11):

@@ -143,9 +143,9 @@ def to_event(text: str, at: float) -> Event | None:
 class Microphone:
     title = "麦克风"
 
-    def __init__(self, transcribe: Callable[[np.ndarray], str], name: str = ""):
-        """name 是麦克风名字的一部分，不给就用系统默认的。"""
-        self.transcribe, self.name = transcribe, name
+    def __init__(self, transcribe: Callable[[np.ndarray], str], name: str = "", on_level: Callable[[float], None] | None = None):
+        """name 是麦克风名字的一部分，不给就用系统默认的。on_level 每帧收到一次音量，给界面画音量用。"""
+        self.transcribe, self.name, self.on_level = transcribe, name, on_level
 
     def run(self, emit: Callable[[Event], None], stop: threading.Event) -> None:
         if os.name != "nt":
@@ -158,5 +158,7 @@ class Microphone:
                 raise ValueError(f"没有叫“{self.name}”的麦克风，现有：{'、'.join(names)}")
         cut = Segmenter()
         for frame in record(device, stop):
+            if self.on_level and len(frame):
+                self.on_level(float(np.sqrt(np.mean(frame.astype(np.float64) ** 2))))
             if len(frame) and (said := cut.feed(frame)) is not None and (e := to_event(self.transcribe(said), time.time())):
                 emit(e)

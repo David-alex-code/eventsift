@@ -15,8 +15,8 @@ from .classifier import Classifier, Guess, Route
 from .events import Action, Event
 from .models import Model
 from .pipelines import CHAT_ONLY_SYSTEM
-from .rulechat import RuleChat
-from .rules import RuleEngine
+from .rulechat import Answer, RuleChat
+from .rules import Rule, RuleEngine
 from .triage import SYSTEM, parse, render
 
 
@@ -65,14 +65,29 @@ class Live:
         return action, why or reason
 
     def say(self, text: str, now: float) -> str:
+        return self.tell(text, now).text
+
+    def tell(self, text: str, now: float) -> Answer:
         with self._lock:
             question = self.rules.prompt(text, now)
         plan, _ = self.rules.parse_prompt(question)
         with self._lock:
             answer = self.rules.apply(plan, text, now)
-        if answer.kind != "chat":
-            return answer.text
-        return self.model.chat(CHAT_ONLY_SYSTEM, text, 200).text.strip()
+        if answer.kind == "chat":
+            answer.text = self.model.chat(CHAT_ONLY_SYSTEM, text, 200).text.strip()
+        return answer
+
+    def undo(self, now: float) -> Answer:
+        with self._lock:
+            return self.rules.undo(now)
+
+    def forget(self, group: str, now: float) -> bool:
+        with self._lock:
+            return self.rules.remove(group, now)
+
+    def my_rules(self, now: float) -> list[list[Rule]]:
+        with self._lock:
+            return self.rules.groups(now)
 
 
 def run(live: Live, events: Iterable[Event], speed: float, read: Callable[[], str], show: Callable[[str], None]) -> None:

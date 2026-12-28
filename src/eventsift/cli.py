@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from dataclasses import asdict
 from functools import cache
@@ -163,6 +164,41 @@ def cmd_live(a: argparse.Namespace) -> None:
         log.close()
 
 
+def cmd_app(a: argparse.Namespace) -> None:
+    from .app import App, LocalModel, flasher, open_window, serve
+
+    def make(name: str, app: App):
+        s = _source(name, a)
+        if name == "microphone":
+            s.on_level = app.level
+        return s
+
+    demo = None
+    if a.demo:
+        from .sources.demo import Demo
+
+        demo = Demo(a.demo, a.speed)
+    model = LocalModel(a.base_url, a.model or "", os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None)
+    app = App(make, _classifier, None if demo else a.rules, a.source, demo)
+    server, url = serve(app, a.port)
+    app.start((lambda: None) if a.no_model else model)
+    try:
+        if a.no_window:
+            print(url, flush=True)
+            threading.Event().wait(a.seconds)
+        else:
+            app.flash = flasher()
+            open_window(url)
+            while not app.abandoned:
+                time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()
+        app.close()
+        model.close()
+
+
 def cmd_bench(a: argparse.Namespace) -> None:
     if a.model == "mock":
         model = MockModel()
@@ -252,6 +288,23 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
     w.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
     w.set_defaults(func=cmd_live)
+
+    u = sub.add_parser("app", help="打开桌面界面")
+    u.add_argument("--source", nargs="*", choices=["notifications", "system", "microphone"], default=["notifications", "system"], help="一开始就接上哪些")
+    u.add_argument("--mic", default="", help="用哪个麦克风，写名字的一部分")
+    u.add_argument("--speech", type=Path, help="语音识别模型的文件夹")
+    u.add_argument("--rules", type=Path, default=Path("eventsift-rules.json"), help="规则存在哪个文件")
+    u.add_argument("--demo", nargs="?", const="urgent", choices=list(SPECS), help="播放合成信号，不碰真实消息，规则也不保存")
+    u.add_argument("--speed", type=float, default=10, help="演示的播放倍速")
+    u.add_argument("--model", help="模型名，不给就问服务")
+    u.add_argument("--no-model", action="store_true", help="不用大模型")
+    u.add_argument("--base-url", default="http://127.0.0.1:8091/v1")
+    u.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
+    u.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
+    u.add_argument("--port", type=int, default=0)
+    u.add_argument("--no-window", action="store_true", help="只启动服务并打印网址")
+    u.add_argument("--seconds", type=float, help=argparse.SUPPRESS)
+    u.set_defaults(func=cmd_app)
 
     b = sub.add_parser("bench", help="对比几条流水线")
     common(b)

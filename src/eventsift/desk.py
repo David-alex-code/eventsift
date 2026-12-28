@@ -54,7 +54,11 @@ class Desk:
         max_wait: float = 30.0,
         max_batch: int = 20,
         agree: float = 0.5,
+        model_coming: Callable[[], bool] = lambda: False,
+        patience: float = 20.0,
     ):
+        """model_coming 为真表示大模型正在启动：疑似急事先等它，最多等 patience 秒。有把握的急事不受影响。"""
+        self.model_coming, self.patience = model_coming, patience
         self.live, self.on_outcome, self.on_trouble = live, on_outcome, on_trouble
         self.urgent_wait, self.max_wait, self.max_batch, self.agree = urgent_wait, max_wait, max_batch, agree
         self._inbox: queue.SimpleQueue[tuple[Event, float] | None] = queue.SimpleQueue()
@@ -62,8 +66,7 @@ class Desk:
         self._wake = threading.Condition()
         self._closing = False
         self._reporting = threading.Lock()
-        self._stop = threading.Event()
-        self._sources: list[threading.Thread] = []
+        self._sources: list[tuple[threading.Thread, threading.Event]] = []
         self._workers = [threading.Thread(target=f, daemon=True) for f in (self._dispatch, self._consult)]
         for w in self._workers:
             w.start()
@@ -71,21 +74,26 @@ class Desk:
     def emit(self, e: Event) -> None:
         self._inbox.put((e, time.monotonic()))
 
-    def attach(self, source: Source) -> None:
+    def attach(self, source: Source) -> Callable[[], None]:
+        """接上一个信号源，返回的函数用来单独停掉它。"""
+        stop = threading.Event()
+
         def work() -> None:
             try:
-                source.run(self.emit, self._stop)
+                source.run(self.emit, stop)
             except Exception as err:  # 一个信号源坏了，其他的照常工作，但必须让用户知道
                 self.on_trouble(f"{source.title}停了，收不到它的信号了：{err}")
 
         t = threading.Thread(target=work, daemon=True)
-        self._sources.append(t)
+        self._sources.append((t, stop))
         t.start()
+        return stop.set
 
     def close(self) -> None:
         """停掉信号源，把手上的信号判断完再返回。"""
-        self._stop.set()
-        for t in self._sources:
+        for _, stop in self._sources:
+            stop.set()
+        for t, _ in self._sources:
             t.join(5)
         self._inbox.put(None)
         for w in self._workers:
@@ -117,9 +125,15 @@ class Desk:
             self._closing = True
             self._wake.notify()
 
+    def _hold(self) -> bool:
+        oldest = min((w.came for w in self._pending), default=time.monotonic())
+        return self.model_coming() and time.monotonic() - oldest < self.patience
+
     def _consult(self) -> None:
         while True:
             with self._wake:
+                while not self._closing and self._hold():
+                    self._wake.wait(0.2)
                 while not self._closing and len(self._pending) < self.max_batch:
                     left = min((w.due for w in self._pending), default=None)
                     if left is not None and (left := left - time.monotonic()) <= 0:

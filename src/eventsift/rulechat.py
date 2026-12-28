@@ -321,6 +321,10 @@ class Answer:
     changed: bool = False
     reply: Reply | None = None  # 解析这句话花掉的 Token 和时间
     rules: list[Rule] = field(default_factory=list)
+    # 以下给图形界面用，和 text 里说的是同一件事
+    less: list[Event] = field(default_factory=list)  # 最近的信号里，改完后不再提醒的
+    more: list[Event] = field(default_factory=list)  # 改完后会多提醒的
+    unseen: list[str] = field(default_factory=list)  # 没见过的名字，可能写错了
 
 
 class RuleChat:
@@ -438,8 +442,10 @@ class RuleChat:
         lines = ["好，已生效。"]
         lines += [f"- 删掉：{groups[n - 1][0].said}" for n in dict.fromkeys(plan.remove)]
         lines += [f"- {x}" for x in _describe_all(new, now)]
-        lines += self._trial(before, new, now)
-        return Answer("\n".join([*lines, "说“撤销”可以恢复原样。"]), "change", True, rules=new)
+        answer = Answer("", "change", True, rules=new)
+        lines += self._trial(before, new, now, answer)
+        answer.text = "\n".join([*lines, "说“撤销”可以恢复原样。"])
+        return answer
 
     def handle(self, text: str, now: float) -> Answer:
         """听一句话并照办。不是改规则的话，返回 kind 为 chat，由调用方去回答。"""
@@ -447,6 +453,17 @@ class RuleChat:
         answer = self.apply(plan, text, now)
         answer.reply = reply
         return answer
+
+    def remove(self, group: str, now: float) -> bool:
+        """按编号前缀删掉一组规则，不经过大模型。"""
+        left = [r for r in self.engine.user_rules if r.id.rsplit("-", 1)[0] != group]
+        if len(left) == len(self.engine.user_rules):
+            return False
+        self._install(left, now)
+        return True
+
+    def undo(self, now: float) -> Answer:
+        return self._undo_last(now)
 
     # -- 内部 --
     def _install(self, rules: Sequence[Rule], now: float) -> None:
@@ -481,7 +498,7 @@ class RuleChat:
             f"{n}. {'；'.join(_describe_all(g, now))}" for n, g in enumerate(groups, 1)
         )
 
-    def _trial(self, before: Sequence[Rule], new: Sequence[Rule], now: float) -> list[str]:
+    def _trial(self, before: Sequence[Rule], new: Sequence[Rule], now: float, answer: Answer) -> list[str]:
         """拿最近的信号试算：同样的信号，改之前和改之后各会怎样。"""
         seen = list(self.history)
         if not seen:
@@ -499,6 +516,7 @@ class RuleChat:
                 less.append(e)
             elif b is Action.NOTIFY and a is not Action.NOTIFY:
                 more.append(e)
+        answer.less, answer.more = less, more
         sample = lambda es: "；".join(f"{e.sender or e.channel}：{e.summary[:20]}" for e in es[-3:])  # noqa: E731
         out = []
         if more:
@@ -507,6 +525,7 @@ class RuleChat:
             out.append(f"- 注意：最近 {len(seen)} 条里，有 {len(less)} 条本来会提醒的将不再提醒，例如 {sample(less)}")
         loose = {"starts_at": None, "expires_at": None, "daily": None}
         unmatched = [w for r in new for w in (*r.who, *r.about) if len(r.about) + len(r.who) == 1 and not any(r.model_copy(update=loose).matches(e) for e, _ in seen)]
+        answer.unseen = list(dict.fromkeys(unmatched))
         if unmatched:
             out.append(f"- 最近的信号里没见过“{'”“'.join(dict.fromkeys(unmatched))}”，请确认名字没写错")
         elif not (more or less):
