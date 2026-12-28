@@ -256,7 +256,11 @@ function hush() {
 function note(content, ms = 9000) {
   clearTimeout(timer); opened = ""; const n = el("div", "note"); n.append(...[content].flat()); $("#reply").replaceChildren(n);
   move(n, [{ transform: "translateY(30px) scale(.9)", opacity: 0 }, { opacity: 1, offset: .2 }, { transform: "none", opacity: 1 }], LIVELY);
-  if (ms) { const go = () => timer = setTimeout(hush, ms); go(); n.onpointerenter = () => clearTimeout(timer); n.onpointerleave = go; }
+  if (ms) linger(ms);
+}
+function linger(ms) {
+  const n = $(".note"), go = () => { clearTimeout(timer); timer = setTimeout(hush, ms); }; if (!n) return;
+  if (!n.matches(":hover")) go(); n.onpointerenter = () => clearTimeout(timer); n.onpointerleave = go;
 }
 $("main").addEventListener("pointerdown", () => hush());
 
@@ -277,15 +281,18 @@ function hints() {
 }
 setInterval(() => { if (!words.value && !document.hidden) hints(); }, 5000);
 const typed = () => form.classList.toggle("typed", !!words.value); words.oninput = typed;
+let live = null;  // 正在边答边显示的那句
 form.onsubmit = async e => {
   e.preventDefault(); const text = words.value.trim(); if (!text || form.classList.contains("busy")) return;
   form.classList.add("busy"); hush();
-  let a; try { a = await post("/say", { text }); } catch { a = { kind: "error", text: "没有送到，再试一次" }; }
-  form.classList.remove("busy");
+  const me = live = { turn: crypto.randomUUID(), line: null };
+  let a; try { a = await post("/say", { text, turn: me.turn }); } catch { a = { kind: "error", text: "没有送到，再试一次" }; }
+  form.classList.remove("busy"); live = null;
   if (a.kind === "error" || a.kind === "unclear") { note(el("p", "", a.text)); words.select(); return; }  // 原话留着，方便改
   words.value = ""; typed();
   const r = rules.find(r => r.id === a.new);
-  if (r) note([face(r, "undo"), ...effect(a)], 12000);
+  if (me.line) { if (me.line.isConnected) { me.line.textContent = a.text; linger(20000); } }  // 看到一半关掉的，不再弹出来
+  else if (r) note([face(r, "undo"), ...effect(a)], 12000);
   else if (a.kind === "chat" || a.kind === "list" && !rules.length) note(el("p", "", a.text), 20000);
   else for (const [i, x] of [...$("#rules").children].entries()) move(x, [{ transform: "none" }, { transform: "translateY(-7px)" }, { transform: "none" }], { duration: 420, easing: "ease-in-out" }, { delay: i * 60 });
 };
@@ -317,6 +324,12 @@ const on = {
   model(m) { model = m.state; words.disabled = model === "loading" || model === "none"; turn = 0; if (!words.value) hints(); },
   rules(m) { setRules(m.rules); },
   level(m) { const r = $("#src-microphone .ring"); r.style.transition = "transform .12s linear"; r.style.transform = `scale(${Math.min(1, .25 + Math.sqrt(m.value))})`; },
+  say(m) {
+    if (live?.turn !== m.turn) return;
+    if (!live.line) { note(live.line = el("p", "", m.text), 0); return; }
+    const n = live.line.parentNode, was = n.offsetHeight; live.line.textContent = m.text;
+    const more = n.offsetHeight - was; if (more) move(n, [{ transform: `translateY(${more}px)` }, { transform: "none" }], QUICK, { composite: "add" });  // 多出一行时平滑长高
+  },
   trouble(m) { note(el("p", "", m.text), 15000); },
 };
 show("alerts", true); flow.measure(); document.fonts.ready.then(flow.measure);

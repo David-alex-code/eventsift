@@ -231,7 +231,7 @@ def test_openai_client_reads_stream_and_usage(monkeypatch):
         return httpx.Response(200, text=body)
 
     m = OpenAICompatible("http://x/v1", "q", extra={"seed": 1})
-    m._http = httpx.Client(base_url="http://x/v1/", transport=httpx.MockTransport(handler))
+    m._http = httpx.AsyncClient(base_url="http://x/v1/", transport=httpx.MockTransport(handler))
     r = m.chat("s", "u", 5)
     assert (r.text, r.tokens_in, r.tokens_out, r.tokens_estimated) == ('{"notify":[]}', 7, 3, False)
     assert sent["url"] == "http://x/v1/chat/completions" and sent["body"]["seed"] == 1
@@ -239,7 +239,7 @@ def test_openai_client_reads_stream_and_usage(monkeypatch):
 
 def test_openai_client_raises_on_error():
     m = OpenAICompatible("http://x/v1", "q")
-    m._http = httpx.Client(base_url="http://x/v1/", transport=httpx.MockTransport(lambda r: httpx.Response(500, text="炸了")))
+    m._http = httpx.AsyncClient(base_url="http://x/v1/", transport=httpx.MockTransport(lambda r: httpx.Response(500, text="炸了")))
     with pytest.raises(RuntimeError, match="500"):
         m.chat("s", "u", 5)
 

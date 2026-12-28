@@ -1,6 +1,7 @@
 """调度台按真实时间跑一遍，和虚拟时钟上的 cascade 比：漏不漏、慢不慢。
 
 用法：bench_desk.py 模型名 服务地址 [压缩倍数] [种子…]。用调试语料，不碰正式试题；测的时候不要同时跑别的重活。
+“一直聊”是整场都在聊、每句都要长回答，后面的秒数是答完到下一句的间隔，看急事还能不能在 10 秒内提醒。
 """
 
 import os
@@ -30,16 +31,18 @@ class Counting:
     def __init__(self, model, run):
         self.model, self.run, self.name = model, run, model.name
 
-    def chat(self, *a):
-        r = self.model.chat(*a)
+    interactive = True
+
+    def chat(self, *a, **kw):
+        r = self.model.chat(*a, **kw)
         self.run.calls += 1
         self.run.tokens_in += r.tokens_in
         self.run.tokens_out += r.tokens_out
         return r
 
 
-def realtime(model, classifier, stream):
-    run, trouble, began = Run("desk", stream.name, model.name, False, 1), [], time.monotonic()
+def realtime(model, classifier, stream, gap=None):
+    run, trouble, began = Run("desk" if gap is None else f"desk，一直聊，隔 {gap:g} 秒", stream.name, model.name, False, 1), [], time.monotonic()
     live = Live(Counting(model, run), RuleEngine(default_rules()), classifier)
     desk = Desk(live, lambda o: run.decisions.__setitem__(o.event.id, Decision(o.action, o.event.ts + o.waited, "", o.reason)), trouble.append)
 
@@ -53,7 +56,14 @@ def realtime(model, classifier, stream):
             live.say(c.text, time.time())
             run.chat_waits.append(time.monotonic() - t0)
 
-    t = threading.Thread(target=talk)
+    def talk_on():
+        n = 0
+        while time.monotonic() - began < stream.events[-1].ts:
+            live.say(TALK[n % len(TALK)], time.time())
+            n += 1
+            time.sleep(gap)
+
+    t = threading.Thread(target=talk if gap is None else talk_on)
     t.start()
     for e in stream.events:
         at(e.ts)
@@ -66,6 +76,7 @@ def realtime(model, classifier, stream):
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     model, times = OpenAICompatible(sys.argv[2], sys.argv[1], timeout=15), float((sys.argv[3:4] or ["25"])[0])
+    model.tune()
     classifier = Classifier.load()
     classifier.probs(["预热"])
     warm_up(model)
@@ -76,11 +87,12 @@ def main() -> None:
         s.chats = [Chat(end * f, text) for f, text in zip((0.3, 0.6), TALK)]
         cascade = Cascade(model, classifier=classifier, engine=lambda: RuleEngine(default_rules()), rule_chat=True).run(s)
         desk, trouble = realtime(model, classifier, s)
-        for r in (cascade, desk):
+        chatty = [realtime(model, classifier, s, gap) for gap in (1.5, 0)]
+        for r in (cascade, desk, *(r for r, _ in chatty)):
             k = score(r, s)
             late = sum(d > 10 for d in k.urgent_delay)
             print(f"| {seed} | {r.pipeline} | {k.events} | {k.missed}/{k.incidents} | {k.false_alarms} | {max(k.urgent_delay, default=0):.1f} 秒 | {late} | {k.calls} |", flush=True)
-        print(f"（两句闲聊从说完到答完：{'、'.join(f'{w:.1f} 秒' for w in desk.chat_waits)}；出错提示：{trouble or '无'}）", flush=True)
+        print(f"（两句闲聊从说完到答完：{'、'.join(f'{w:.1f} 秒' for w in desk.chat_waits)}；一直聊时没来得及复核：{'、'.join(str(sum('没来得及' in d.reason for d in r.decisions.values())) for r, _ in chatty)} 条；出错提示：{trouble + sum((t for _, t in chatty), []) or '无'}）", flush=True)
 
 
 if __name__ == "__main__":

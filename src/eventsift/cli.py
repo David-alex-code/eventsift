@@ -66,6 +66,7 @@ def cmd_chat(a: argparse.Namespace) -> None:
     from .live import Live, run
 
     model = OpenAICompatible(a.base_url, a.model, os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None)
+    model.tune()
     try:
         classifier = _classifier()
     except FileNotFoundError as err:
@@ -104,6 +105,7 @@ def cmd_live(a: argparse.Namespace) -> None:
     model = None
     if a.model:
         model = OpenAICompatible(a.base_url, a.model, os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None, timeout=15)  # 卡住时早点放弃，好让疑似急事直接提醒
+        model.tune()
     else:
         say("没有接大模型（--model）：疑似急事会直接提醒，也不能用聊天改规则。")
     try:

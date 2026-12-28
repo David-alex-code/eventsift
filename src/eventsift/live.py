@@ -8,13 +8,15 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from .classifier import Classifier, Guess, Route
 from .events import Action, Event
-from .models import Model
+from .floor import Floor
+from .models import Interrupted, Model, Reply
 from .pipelines import CHAT_ONLY_SYSTEM
+from .rulechat import SYSTEM as RULES_SYSTEM
 from .rulechat import Answer, RuleChat
 from .rules import Rule, RuleEngine
 from .triage import SYSTEM, parse, render
@@ -30,6 +32,7 @@ class Live:
         self.history: deque[tuple[Event, Action]] = deque(maxlen=500)
         self.rules = RuleChat(model, engine, self.history, rules_path)
         self.counts: Counter[Action] = Counter()
+        self.floor = Floor()
         self._lock = threading.Lock()  # 只护住规则和历史，调用模型时不占着
 
     def on_event(self, e: Event) -> tuple[Action, str]:
@@ -37,8 +40,24 @@ class Live:
         got = self.triage(e)
         if not isinstance(got, Guess):
             return got
-        said = parse(self.model.chat(SYSTEM, render([e]), 48).text, 1)
-        return self.settle(e, said[0] if said else Action.DIGEST)
+        while True:
+            try:
+                said = parse(self.judge([e]).text, 1)
+                return self.settle(e, said[0] if said else Action.DIGEST)
+            except Interrupted:  # 用户说话了，等他说完再问一遍
+                self.floor.quiet()
+
+    def judge(self, events: Sequence[Event], timeout: float | None = None) -> Reply:
+        """问大模型。用户一说话就抛出 Interrupted，这几条要留着重问。"""
+        return self.floor.judge(self.model, SYSTEM, render(events), 40 + 8 * len(events), timeout)
+
+    def warm_up(self) -> None:
+        """先把三段固定的提示词读一遍，用户说第一句话时就不用等了。"""
+        for system in (SYSTEM, RULES_SYSTEM, CHAT_ONLY_SYSTEM):
+            try:
+                self.floor.judge(self.model, system, "你好", 1)
+            except Interrupted:
+                self.floor.quiet()
 
     def triage(self, e: Event) -> tuple[Action, str] | Guess:
         """只用规则和分类器，很快。能定就返回结论，要问大模型的返回分类器的看法。"""
@@ -67,14 +86,17 @@ class Live:
     def say(self, text: str, now: float) -> str:
         return self.tell(text, now).text
 
-    def tell(self, text: str, now: float) -> Answer:
-        with self._lock:
-            question = self.rules.prompt(text, now)
-        plan, _ = self.rules.parse_prompt(question)
-        with self._lock:
-            answer = self.rules.apply(plan, text, now)
-        if answer.kind == "chat":
-            answer.text = self.model.chat(CHAT_ONLY_SYSTEM, text, 200).text.strip()
+    def tell(self, text: str, now: float, on_text: Callable[[str], None] | None = None) -> Answer:
+        """on_text 用来边答边显示。改规则的回话由代码生成，一次给全，不经过它。"""
+        with self.floor.talk():  # 从头占到尾，后台判断不会插在两次调用中间
+            with self._lock:
+                question = self.rules.prompt(text, now)
+            plan, _ = self.rules.parse_prompt(question)
+            with self._lock:
+                answer = self.rules.apply(plan, text, now)
+            if answer.kind == "chat":
+                more = {"on_text": on_text} if on_text and getattr(self.model, "interactive", False) else {}
+                answer.text = self.model.chat(CHAT_ONLY_SYSTEM, text, 200, **more).text.strip()
         return answer
 
     def undo(self, now: float) -> Answer:

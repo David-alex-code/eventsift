@@ -28,7 +28,7 @@ from .desk import Desk, Outcome
 from .embed import models
 from .events import Action, Event
 from .live import Live
-from .models import OpenAICompatible, Reply
+from .models import Interrupted, OpenAICompatible, Reply
 from .rulechat import SOURCES, describe
 from .rules import Rule, RuleEngine, default_rules
 
@@ -84,12 +84,18 @@ class _Watched:
 
     simulated = False
 
+    @property
+    def interactive(self) -> bool:
+        return getattr(self.model, "interactive", False)
+
     def __init__(self, model: OpenAICompatible, tell: Callable[[str], None]):
         self.model, self.tell, self.name = model, tell, model.name
 
-    def chat(self, *a: Any) -> Reply:
+    def chat(self, *a: Any, **kw: Any) -> Reply:
         try:
-            r = self.model.chat(*a)
+            r = self.model.chat(*a, **kw)
+        except Interrupted:  # 是我们自己断开的，模型没坏
+            raise
         except Exception:
             self.tell("error")
             raise
@@ -149,6 +155,11 @@ class App:
         if m:
             self.live.model = self.live.rules.model = _Watched(m, self._model)
         self._model("ready" if m else "none")
+        if getattr(m, "interactive", False):
+            try:
+                self.live.warm_up()
+            except Exception:  # 预热只为第一句话快一点，出错时 _Watched 已经让图标变了
+                pass
 
     def close(self) -> None:
         if self.desk:
@@ -250,11 +261,18 @@ class App:
 
         threading.Thread(target=begin, daemon=True).start()
 
-    def say(self, text: str) -> dict[str, Any]:
+    def say(self, text: str, turn: str = "") -> dict[str, Any]:
+        """turn 是页面给这句话编的号，边答边推给它。"""
+        said: list[str] = []
+
+        def show(piece: str) -> None:
+            said.append(piece)
+            self.send("say", turn=turn, text="".join(said).lstrip())
+
         if self.live.model is None:
             return {"kind": "error", "text": "大模型未连接"}
         try:
-            a = self.live.tell(text, time.time())
+            a = self.live.tell(text, time.time(), show if turn else None)
         except Exception as err:
             return {"kind": "error", "text": f"大模型没有回应，规则没变。{err}"[:120]}
         rules = self.rules()
@@ -270,7 +288,7 @@ class App:
     def act(self, path: str, data: dict[str, Any]) -> dict[str, Any] | None:
         now = time.time()
         if path == "/say":
-            return self.say(str(data.get("text", ""))[:300])
+            return self.say(str(data.get("text", ""))[:300], str(data.get("turn", ""))[:40])
         if path == "/source":
             self.toggle(str(data.get("name")), bool(data.get("on")))
         elif path == "/undo":
@@ -448,6 +466,11 @@ def _die_together(p: subprocess.Popen) -> int | None:
     return job
 
 
+# 三个槽位只用来各记住一段固定的提示词，同一时刻仍然只发一个请求。分小块读，用户说话时才能很快停下。
+# 关掉内存里的提示词缓存：它默认会涨到 8GB，而各占一个槽位以后已经用不上
+_SERVER = ("-np", "3", "-kvu", "-b", "128", "-ub", "128", "--cache-ram", "0", "--ctx-checkpoints", "4")
+
+
 class LocalModel:
     """已经有模型服务就直接用；没有，但 models 里放着 llama.cpp 和模型文件，就启动一个。"""
 
@@ -469,7 +492,7 @@ class LocalModel:
         exe, weights = self.folder / "llama" / "llama-server.exe", sorted(self.folder.glob("*.gguf"))
         if not name and url.host in ("127.0.0.1", "localhost") and exe.exists() and weights:
             self.process = subprocess.Popen(
-                [str(exe), "-m", str(weights[0]), "--host", "127.0.0.1", "--port", str(url.port or 80), "-c", "8192", "-np", "1", "-ngl", "99", "--reasoning", "off"],
+                [str(exe), "-m", str(weights[0]), "--host", "127.0.0.1", "--port", str(url.port or 80), "-c", "8192", "-ngl", "99", "--reasoning", "off", *_SERVER],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )  # fmt: skip
             self._job = _die_together(self.process)
@@ -477,7 +500,11 @@ class LocalModel:
             while not name and time.monotonic() < end and self.process.poll() is None:
                 time.sleep(0.5)
                 name = self._ask()
-        return OpenAICompatible(self.base_url, name, self.key, self.extra, timeout=15) if name else None
+        if not name:
+            return None
+        m = OpenAICompatible(self.base_url, name, self.key, self.extra, timeout=15)
+        m.tune()
+        return m
 
     def close(self) -> None:
         if self.process:

@@ -1,6 +1,8 @@
 """接真实信号时的调度台：信号源只管往里放，规则和分类器当场判断，要问大模型的另外排队。
 
 分开排队是为了不互相挡：一条信号在等大模型时，后面来的急事照样马上提醒。
+用户说话时，正在问的这一批立刻中断，放回队里。一答完就趁空把攒着的都问掉，不等满时间，因为下一句随时会来。
+用户一直说、等太久的疑似急事不再等，直接提醒。
 合并提问和单独复核的做法与 pipelines.Cascade 相同。
 """
 
@@ -10,13 +12,14 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from .classifier import Guess, Route
 from .events import Action, Event
 from .live import Live
-from .triage import SYSTEM, parse, render
+from .models import Interrupted
+from .triage import parse
 
 
 class Source(Protocol):
@@ -41,6 +44,7 @@ class _Waiting:
     guess: Guess
     came: float
     due: float
+    alone: bool = False  # 要单独复核
 
 
 class Desk:
@@ -56,8 +60,13 @@ class Desk:
         agree: float = 0.5,
         model_coming: Callable[[], bool] = lambda: False,
         patience: float = 20.0,
+        last_call: float = 8.5,
     ):
-        """model_coming 为真表示大模型正在启动：疑似急事先等它，最多等 patience 秒。有把握的急事不受影响。"""
+        """model_coming 为真表示大模型正在启动：疑似急事先等它，最多等 patience 秒。有把握的急事不受影响。
+
+        last_call 是疑似急事给对话让路的期限：收到后这么多秒还没问成，而用户还在说，就直接提醒。
+        """
+        self.last_call = last_call
         self.model_coming, self.patience = model_coming, patience
         self.live, self.on_outcome, self.on_trouble = live, on_outcome, on_trouble
         self.urgent_wait, self.max_wait, self.max_batch, self.agree = urgent_wait, max_wait, max_batch, agree
@@ -65,6 +74,7 @@ class Desk:
         self._pending: list[_Waiting] = []
         self._wake = threading.Condition()
         self._closing = False
+        live.floor.on_free = self._hurry
         self._reporting = threading.Lock()
         self._sources: list[tuple[threading.Thread, threading.Event]] = []
         self._workers = [threading.Thread(target=f, daemon=True) for f in (self._dispatch, self._consult)]
@@ -130,34 +140,68 @@ class Desk:
         return self.model_coming() and time.monotonic() - oldest < self.patience
 
     def _consult(self) -> None:
-        while True:
-            with self._wake:
-                while not self._closing and self._hold():
-                    self._wake.wait(0.2)
-                while not self._closing and len(self._pending) < self.max_batch:
-                    left = min((w.due for w in self._pending), default=None)
-                    if left is not None and (left := left - time.monotonic()) <= 0:
-                        break
-                    self._wake.wait(left)
-                self._pending.sort(key=lambda w: w.due)  # 装不下时，快到时间的先问
-                ready = self._pending
-                if self.model_coming() and not self._closing:  # 等不及的先走，刚来的接着等
-                    ready = [w for w in ready if time.monotonic() - w.came >= self.patience]
-                batch = ready[: self.max_batch]
-                self._pending = [w for w in self._pending if w not in batch]
-                if not batch:
-                    if self._closing:
-                        return
-                    continue
-            self._ask(batch)
+        while self._wait_until_due():
+            if not self.live.floor.quiet(self._can_yield()):
+                self._stop_yielding()
+            elif batch := self._take():
+                self._ask(batch)
+
+    def _hurry(self) -> None:
+        with self._wake:
+            self._pending = [replace(w, due=min(w.due, time.monotonic())) for w in self._pending]
+            self._wake.notify()
+
+    def _wait_until_due(self) -> bool:
+        """等到该问大模型了。返回 False 表示全部判断完，可以收工。"""
+        with self._wake:
+            while not self._closing and self._hold():
+                self._wake.wait(0.2)
+            while not self._closing and len(self._pending) < self.max_batch:
+                left = min((w.due for w in self._pending), default=None)
+                if left is not None and (left := left - time.monotonic()) <= 0:
+                    break
+                self._wake.wait(left)
+            return bool(self._pending) or not self._closing
+
+    def _overdue(self, w: _Waiting) -> float:
+        return time.monotonic() - w.came - self.last_call
+
+    def _can_yield(self) -> float:
+        """还能给对话让多久。每次最多半秒，好顾上刚来的疑似急事。"""
+        with self._wake:
+            return max(0.0, min([0.5, *(-self._overdue(w) for w in self._pending if w.guess.route is Route.SUSPECT)]))
+
+    def _stop_yielding(self) -> None:
+        with self._wake:
+            late = [w for w in self._pending if w.guess.route is Route.SUSPECT and self._overdue(w) >= 0]
+            self._pending = [w for w in self._pending if w not in late]
+        for w in late:
+            self._report(w, self.live.settle(w.event, Action.NOTIFY, "疑似急事，对话没停，没来得及复核"))
+
+    def _take(self) -> list[_Waiting]:
+        with self._wake:
+            self._pending.sort(key=lambda w: (not w.alone, w.due))  # 复核的先问；装不下时，快到时间的先问
+            ready = self._pending
+            if self.model_coming() and not self._closing:  # 等不及的先走，刚来的接着等
+                ready = [w for w in ready if time.monotonic() - w.came >= self.patience]
+            batch = ready[: 1 if ready and ready[0].alone else self.max_batch]
+            self._pending = [w for w in self._pending if w not in batch]
+            return batch
+
+    def _put_back(self, waiting: Sequence[_Waiting]) -> None:
+        with self._wake:
+            self._pending[:0] = waiting
 
     def _ask(self, batch: Sequence[_Waiting]) -> None:
         try:
             if self.live.model is None:
                 raise RuntimeError("没有接大模型")
-            said = parse(self.live.model.chat(SYSTEM, render([w.event for w in batch]), 40 + 8 * len(batch)).text, len(batch))
+            said = parse(self.live.judge([w.event for w in batch], timeout=0.5).text, len(batch))
             if said is None:
                 raise ValueError("大模型的回答看不懂")
+        except Interrupted:  # 用户说话了。一条都还没报，整批原样放回去，时间照旧从收到时算
+            self._put_back(batch)
+            return
         except Exception as err:
             if self.live.model is not None:
                 self.on_trouble(f"大模型这次没帮上忙，疑似急事先提醒你：{err}")
@@ -167,7 +211,7 @@ class Desk:
             return
         for w, action in zip(batch, said):
             if len(batch) > 1 and action is Action.NOTIFY and w.guess.urgent < self.agree:
-                self._ask([w])
+                self._put_back([replace(w, alone=True, due=w.came)])
             elif len(batch) > 1 and action is Action.DIGEST and w.guess.action is not Action.DIGEST:
                 self._report(w, self.live.settle(w.event, Action.RECORD, "不像正事，不进汇总"))
             else:
