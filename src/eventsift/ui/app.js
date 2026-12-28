@@ -29,7 +29,7 @@ function reflow(items, change) {
 // ---- 筛子：一根有弹性的弦。信号落下来，弦自己决定放不放过去 ----
 const flow = (() => {
   const c = $("#flow"), g = c.getContext("2d"), N = 72, T = 30000, y = new Float32Array(N + 1), v = new Float32Array(N + 1), f = new Float32Array(N + 1);
-  const dots = new Map(), from = { notifications: $("#src-notifications"), microphone: $("#src-microphone"), system: $("#src-system") };
+  const dots = new Map(), from = { notifications: $("#src-notifications"), phone: $("#src-phone"), microphone: $("#src-microphone"), system: $("#src-system") };
   let W = 0, L = 0, R = 0, base = 0, ink = "", soft = "", hot = "", running = false, last = 0, start = {}, tab = {}, floor = 0, frames = [];
 
   function measure() {
@@ -213,11 +213,21 @@ function source(name, s) {
   if (s.state !== "on") $(".ring", b).style.transform = "scale(0)";
 }
 for (const b of document.querySelectorAll("header button")) b.onclick = () => {
-  const name = b.id.slice(4), s = sources[name]; if (!s || s.state === "starting") return;
+  const name = b.id.slice(4), s = sources[name];
+  if (name === "phone" && pairing && !$(".pair")) { pairCard(); return; }  // 配对码收起来了，再点一下拿回来
+  if (!s || s.state === "starting" && !(name === "phone" && pairing)) return;
   move(b, [{ transform: "scale(.88)" }, { transform: "none" }], LIVELY);
   if (s.state === "error" && b.dataset.told !== s.note) { b.dataset.told = s.note; note(el("p", "", s.note), 12000); return; }  // 先说哪里坏了，再点一次重试
-  b.dataset.told = ""; post("/source", { name, on: s.state !== "on" });
+  b.dataset.told = ""; post("/source", { name, on: s.state !== "on" && s.state !== "starting" });
 };
+
+// ---- 配对手机：照着这两行填 ----
+let pairing = null;
+function pairCard() {
+  const box = el("div", "pair"), left = el("div", "left"), bar = el("i"), ms = Math.max(0, pairing.until * 1000 - Date.now());
+  left.append(bar); box.append(icon("phone"), el("small", "", "电脑地址"), el("strong", "", pairing.at[0] || "没连上局域网"), el("small", "", "配对码"), el("strong", "code", pairing.code), left);
+  note(box, 0); bar.animate([{ transform: `scaleX(${ms / 300000})` }, { transform: "scaleX(0)" }], { duration: ms, fill: "forwards" });
+}
 
 // ---- 规则 ----
 const FACE = { notify: ["bell", "hot"], only: ["bell", "hot"], mute: ["mute", ""], digest: ["tray", ""], record: ["mute", ""], ignore: ["close", ""] };
@@ -312,7 +322,7 @@ const on = {
   hello(m) {
     flow.clear(); for (const n in lists) lists[n].replaceChildren(...m[n].map(x => row(n, x)));
     for (const n in m.sources) source(n, m.sources[n]);
-    setRules(m.rules); on.model({ state: m.model }); count();
+    setRules(m.rules); on.model({ state: m.model }); count(); on.pair({ card: m.pair });
   },
   in(m) { flow.drop(m.id, m.family); },
   out(m) {
@@ -320,7 +330,16 @@ const on = {
     if (name === "alerts") chime();
     flow.decide(m.id, m.action, dot => { if (name) add(name, m.item, dot); });
   },
-  source(m) { source(m.name, m); },
+  source(m) { source(m.name, m); if (m.name === "phone" && m.state === "off" && $(".phones")) hush(); },
+  pair(m) { pairing = m.card; if (pairing) pairCard(); else if ($(".pair")) hush(); },
+  paired(m) {
+    const box = el("div", "pair"), ok = icon("check"); box.append(ok, el("strong", "", m.name)); note(box, 4000);
+    move(ok, [{ transform: "scale(.3)" }, { transform: "none" }], LIVELY, { delay: 90 });
+  },
+  phone(m) {  // 换了网络时手机上要改地址，所以每次打开都露一下
+    const box = el("div", "rule phones"), b = el("button", "pill"); b.append(icon("plus"), "手机"); b.onclick = () => post("/pair");
+    box.append(icon("phone"), el("strong", "", m.names.join("、")), el("small", "", m.at[0] || "没连上局域网"), b); note(box, 8000);
+  },
   model(m) { model = m.state; words.disabled = model === "loading" || model === "none"; turn = 0; if (!words.value) hints(); },
   rules(m) { setRules(m.rules); },
   level(m) { const r = $("#src-microphone .ring"); r.style.transition = "transform .12s linear"; r.style.transform = `scale(${Math.min(1, .25 + Math.sqrt(m.value))})`; },

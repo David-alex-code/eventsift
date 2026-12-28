@@ -37,6 +37,8 @@ _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
 
 
 def family(e: Event) -> str:
+    if e.attrs.get("device") == "phone":
+        return "phone"
     return FAMILY.get(e.source, "notifications")
 
 
@@ -110,7 +112,9 @@ class App:
         self._lock = threading.Lock()
         self.alerts: deque[dict] = deque(maxlen=50)
         self.digest: deque[dict] = deque(maxlen=200)
-        self.sources = {n: {"state": "off", "note": ""} for n in ("notifications", "microphone", "system")}
+        self.sources = {n: {"state": "off", "note": ""} for n in ("notifications", "phone", "microphone", "system")}
+        self.pairing: dict[str, Any] | None = None  # 正等着手机来配对
+        self._phone: Any = None
         self.model_state = "loading"
         self.flash: Callable[[], None] = lambda: None
         self.live = Live(None, RuleEngine(default_rules()), None, rules_path)
@@ -140,7 +144,7 @@ class App:
         self.desk = Desk(self.live, self._outcome, self.trouble, model_coming=lambda: self.model_state == "loading")
         if self.demo:
             for n in self.sources:
-                self._set_source(n, "on")
+                self._set_source(n, "off" if n == "phone" else "on")
             self.desk.attach(_Tapped(self.demo, self))
         else:
             for n in self._first:
@@ -184,7 +188,7 @@ class App:
         q: queue.Queue[str] = queue.Queue(1000)
         rules = self.rules()
         with self._lock:  # 现状和之后的变化要接得上，中间不能漏
-            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "demo": bool(self.demo)}
+            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "pair": self.pairing, "demo": bool(self.demo)}
             q.put(f"data: {json.dumps({'type': 'hello', **now}, ensure_ascii=False)}\n\n")
             self._clients.append(q)
             self.ever_seen = True
@@ -236,6 +240,46 @@ class App:
     def _set_source(self, name: str, state: str, note: str = "") -> None:
         self.sources = {**self.sources, name: {"state": state, "note": note}}
         self.send("source", name=name, state=state, note=note)
+        if name == "phone" and state in ("off", "error") and self.pairing:
+            self._pair(None)
+
+    # -- 配对手机 --
+    def _pair(self, card: dict[str, Any] | None) -> None:
+        self.pairing = card
+        self.send("pair", card=card)
+
+    def _ready_phone(self, source: Any) -> None:
+        """接上之前：配对过就报一下电脑地址，没配对过就直接给配对码。"""
+        from .sources.phone import addresses
+
+        self._phone = source
+        source.on_paired = self._paired
+        if names := source.names():
+            self.send("phone", names=names, at=addresses())
+        else:
+            self._new_code(source)
+
+    def _new_code(self, source: Any) -> None:
+        from .sources.phone import CODE_SECONDS, addresses
+
+        card = {"code": source.new_code(), "at": addresses(), "until": time.time() + CODE_SECONDS}
+        self._pair(card)
+
+        def expire() -> None:
+            if self.pairing is not card:
+                return
+            self._pair(None)
+            if self._phone is source and not source.names():  # 一台都没配上，没必要继续开着端口
+                self.toggle("phone", False)
+
+        t = threading.Timer(CODE_SECONDS, expire)
+        t.daemon = True
+        t.start()
+
+    def _paired(self, name: str) -> None:
+        self._pair(None)
+        self._set_source("phone", "on")
+        self.send("paired", name=name)
 
     # -- 界面发来的 --
     def toggle(self, name: str, on: bool) -> None:
@@ -254,6 +298,8 @@ class App:
         def begin() -> None:  # 麦克风要先载入识别模型，不能让页面干等
             try:
                 source = self._make(name, self)
+                if name == "phone":
+                    self._ready_phone(source)
             except Exception as err:
                 self._set_source(name, "error", str(err))
                 return
@@ -291,6 +337,9 @@ class App:
             return self.say(str(data.get("text", ""))[:300], str(data.get("turn", ""))[:40])
         if path == "/source":
             self.toggle(str(data.get("name")), bool(data.get("on")))
+        elif path == "/pair":  # 再加一台手机
+            if self.sources["phone"]["state"] == "on":
+                self._new_code(self._phone)
         elif path == "/undo":
             self.live.undo(now)
             self.send("rules", rules=self.rules())
@@ -323,7 +372,7 @@ class _Tapped:
             emit(e)
 
         if self.name:
-            self.app._set_source(self.name, "on")
+            self.app._set_source(self.name, "starting" if self.name == "phone" and self.app.pairing else "on")
         try:
             self.source.run(tap, stop)
         except Exception as err:

@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> None:
     ph.set_defaults(func=cmd_phone)
 
     u = sub.add_parser("app", help="打开桌面界面")
-    u.add_argument("--source", nargs="*", choices=["notifications", "system", "microphone"], default=["notifications", "system"], help="一开始就接上哪些")
+    u.add_argument("--source", nargs="*", choices=["notifications", "system", "microphone", "phone"], default=["notifications", "system"], help="一开始就接上哪些")
     u.add_argument("--mic", default="", help="用哪个麦克风，写名字的一部分")
     u.add_argument("--speech", type=Path, help="语音识别模型的文件夹")
     u.add_argument("--rules", type=Path, default=Path("eventsift-rules.json"), help="规则存在哪个文件")

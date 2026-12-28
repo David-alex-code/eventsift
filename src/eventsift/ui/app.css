@@ -27,7 +27,7 @@ use { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 ul { list-style: none; padding: 0; }
 
 /* 信号源 */
-header { display: flex; justify-content: center; gap: 44px; padding-top: 26px; position: relative; z-index: 2; }
+header { display: flex; justify-content: center; gap: 30px; padding-top: 26px; position: relative; z-index: 2; }
 header button {
   position: relative; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
   background: var(--card); box-shadow: var(--lift); transition: color .35s, background .35s, box-shadow .35s;
@@ -122,6 +122,15 @@ form.typed .hint { visibility: hidden; }
 .rule > svg.hot { color: var(--hot); }
 .pill { height: 36px; padding: 0 15px 0 11px; border-radius: 99px; background: var(--well); display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; grid-row: 1 / span 2; grid-column: 3; }
 .pill svg { width: 17px; height: 17px; }
+.pair { display: grid; justify-items: center; gap: 4px; padding: 6px 0 4px; text-align: center; }
+.pair > svg { width: 34px; height: 34px; margin-bottom: 6px; }
+.pair > svg use { stroke-width: 1.4; }
+.pair small { font-size: 13px; color: var(--soft); }
+.pair strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.pair .code { font: 600 27px/1.35 "Cascadia Mono", Consolas, monospace; letter-spacing: .02em; }
+.pair small + strong { margin-bottom: 8px; }
+.pair .left { width: 132px; height: 4px; border-radius: 9px; background: var(--well); overflow: hidden; margin-top: 4px; }
+.pair .left i { display: block; height: 100%; border-radius: 9px; background: var(--ink); transform-origin: 0; }
 .effect { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--faint); font-size: 14px; color: var(--soft); }
 .effect div { display: flex; gap: 8px; overflow: hidden; }
 .effect div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

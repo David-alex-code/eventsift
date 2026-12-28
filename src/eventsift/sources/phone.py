@@ -175,6 +175,10 @@ class Phone:
             self._expires, self._tries = time.monotonic() + CODE_SECONDS, CODE_TRIES
             return "-".join(self._code[i : i + 4] for i in range(0, CODE_LENGTH, 4))
 
+    def names(self) -> list[str]:
+        """配对过的手机。"""
+        return [d.name for d in load(self.path).values()]
+
     def code_alive(self) -> bool:
         return bool(self._code) and self._tries > 0 and time.monotonic() < self._expires
 
@@ -186,10 +190,16 @@ class Phone:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
             if os.name == "nt":  # 不让别的程序抢同一个端口
                 server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            try:
-                server.bind((self.host, self.port))
-            except OSError as err:
-                raise OSError(f"端口 {self.port} 用不了，可能另一个 eventsift 正在接收手机通知（{err}）") from None
+            end = time.monotonic() + 1.0
+            while True:
+                try:
+                    server.bind((self.host, self.port))
+                    break
+                except OSError as err:  # 关了马上再开，上一次的端口要过一会儿才放开
+                    if time.monotonic() > end:
+                        raise OSError(f"端口 {self.port} 用不了，可能另一个 eventsift 正在接收手机通知（{err}）") from None
+                    if stop.wait(0.05):
+                        return
             self.port = server.getsockname()[1]
             server.listen(MAX_CLIENTS)
             server.settimeout(0.2)
