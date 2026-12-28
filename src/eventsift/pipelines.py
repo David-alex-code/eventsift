@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import heapq
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import count
@@ -18,11 +19,14 @@ from itertools import count
 from .classifier import Classifier, Guess, Route
 from .events import Action, Event
 from .models import Model, Reply
+from .rulechat import RuleChat
 from .rules import RuleEngine
 from .scenarios import Chat, Stream
 from .triage import SYSTEM, parse, render
 
 CHAT_SYSTEM = "你是用户的个人助理，用中文简短回答。"
+# 能用聊天改规则时，走到闲聊这一步的话都没有改动任何设置，不能让模型说“已经帮你静音了”
+CHAT_ONLY_SYSTEM = CHAT_SYSTEM + "你改不了提醒设置，也定不了闹钟，不要说已经设好；用户想改提醒时，请他说清楚哪些消息要提醒、哪些不要。"
 
 
 def warm_up(model: Model, max_batch: int = 20) -> None:
@@ -65,6 +69,7 @@ class Run:
     chat_waits: list[float] = field(default_factory=list)  # 用户说完到看见第一个字
     chat_idle: list[float] = field(default_factory=list)  # 其中纯推理的部分，相当于不排队时的延迟
     max_queue_wait: float = 0.0
+    rule_changes: list[dict] = field(default_factory=list)  # 聊天改规则：原话、回话、生效时刻、花掉的 Token
 
 
 class _Server:
@@ -112,8 +117,10 @@ class _Base:
     def _push(self, at: float, item: object) -> None:
         heapq.heappush(self._heap, (at, next(self._seq), item))
 
+    chat_system = CHAT_SYSTEM
+
     def _on_chat(self, now: float, chat: Chat) -> None:
-        start, _, reply = self.server.submit(now, lambda: self.model.chat(CHAT_SYSTEM, chat.text, 60))
+        start, _, reply = self.server.submit(now, lambda: self.model.chat(self.chat_system, chat.text, 60))
         self.out.chat_waits.append(start - now + reply.first_token_s)
         self.out.chat_idle.append(reply.first_token_s)
 
@@ -130,14 +137,18 @@ class _Base:
             # 看不懂模型的回答时放进汇总：不打扰，也不丢
             o.parse_failures += 1
             for e in events:
-                o.decisions[e.id] = Decision(Action.DIGEST, end, "fallback", "模型输出无法解析")
+                self.decide(e, Action.DIGEST, end, "fallback", "模型输出无法解析")
             return
         for e, action in zip(events, actions, strict=True):
             self.settle(end, e, action, alone=len(events) == 1)
 
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
         """模型给出了一条结论。子类可以在这里决定要不要再问一遍。"""
-        self.out.decisions[e.id] = Decision(action, at, "model")
+        self.decide(e, action, at, "model")
+
+    def decide(self, e: Event, action: Action, at: float, by: str, reason: str = "") -> None:
+        """所有结论都从这里出去。"""
+        self.out.decisions[e.id] = Decision(action, at, by, reason)
 
     def reset(self) -> None: ...
 
@@ -173,21 +184,34 @@ class Sift(_Base):
         engine: Callable[[], RuleEngine],
         max_wait: float = 30.0,
         max_batch: int = 20,
+        rule_chat: bool = False,
     ):
+        """rule_chat 打开后，用户说的话会先看是不是在改规则。"""
         super().__init__(model, concurrency)
-        self._make_engine, self.max_wait, self.max_batch = engine, max_wait, max_batch
+        self._make_engine, self.max_wait, self.max_batch, self.rule_chat = engine, max_wait, max_batch, rule_chat
 
     def reset(self) -> None:
         self.engine = self._make_engine()  # 每次运行从头开始，去重记录不能带到下一轮
+        self.history: deque[tuple[Event, Action]] = deque(maxlen=500)  # 最近的信号和套用户规则之前的结论，试算用
+        self.rules = RuleChat(self.model, self.engine, self.history) if self.rule_chat else None
+        self.chat_system = CHAT_ONLY_SYSTEM if self.rule_chat else CHAT_SYSTEM
         self.pending: list[Event] = []
         self._batch_no = 0
 
     def on_event(self, now: float, e: Event) -> None:
         verdict = self.engine.judge(e)
         if verdict.action is not None:
-            self.out.decisions[e.id] = Decision(verdict.action, now, "rule", verdict.reason)
+            super().decide(e, verdict.action, now, "rule", verdict.reason)
+            if not verdict.duplicate_of:
+                self.history.append((e, verdict.judged or verdict.action))
             return
         self.on_unsure(now, e)
+
+    def decide(self, e: Event, action: Action, at: float, by: str, reason: str = "") -> None:
+        # 在出口处套用户规则：改规则时已经在排队的信号，也按新规则走
+        self.history.append((e, action))
+        after, why = self.engine.limit(e, action)
+        super().decide(e, after, at, "rule" if why else by, why or reason)
 
     def on_unsure(self, now: float, e: Event) -> None:
         self.enqueue(now, e)
@@ -201,8 +225,31 @@ class Sift(_Base):
             self._flush(now)
 
     def on_timer(self, now: float, item: object) -> None:
-        if item == ("flush", self._batch_no) and self.pending:
+        if item[0] == "plan":
+            self._apply_plan(now, *item[1])
+        elif item == ("flush", self._batch_no) and self.pending:
             self._flush(now)
+
+    def _on_chat(self, now: float, chat: Chat) -> None:
+        if self.rules is None:
+            super()._on_chat(now, chat)
+            return
+        plans = []
+
+        def job() -> Reply:
+            plan, reply = self.rules.parse(chat.text, now)
+            plans.append(plan)
+            return reply
+
+        _, end, reply = self.server.submit(now, job)
+        self._push(end, ("plan", (chat, plans[0], reply.tokens_in + reply.tokens_out)))
+
+    def _apply_plan(self, now: float, chat: Chat, plan: object, tokens: int) -> None:
+        answer = self.rules.apply(plan, chat.text, now)
+        self.out.rule_changes.append({"at": now, "waited": now - chat.ts, "text": chat.text, "kind": answer.kind, "answer": answer.text, "tokens": tokens})
+        if answer.kind == "chat":  # 不是改规则，照常回答；多等的时间算进首字延迟
+            super()._on_chat(now, chat)
+            self.out.chat_waits[-1] += now - chat.ts
 
     def _flush(self, now: float) -> None:
         batch, self.pending = self.pending, []
@@ -240,8 +287,11 @@ class Cascade(Sift):
         t0 = time.perf_counter()
         g = self._guess[e.id] = self.classifier.guess(e)
         now += time.perf_counter() - t0  # 分类器花的时间也算进延迟
-        if g.route in (Route.ALERT, Route.SETTLED):
-            self.out.decisions[e.id] = Decision(g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
+        silent = self.engine.limit(e, Action.NOTIFY)[0] is not Action.NOTIFY
+        if silent and g.route in (Route.SUSPECT, Route.SWEEP):
+            self.decide(e, g.action, now, "classifier", "用户规则不让提醒，不必再问大模型")
+        elif g.route in (Route.ALERT, Route.SETTLED):
+            self.decide(e, g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
         else:
             self._push(now, (g.route, e))
 
@@ -259,10 +309,11 @@ class Cascade(Sift):
 
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
         g = self._guess[e.id]
-        if action is Action.NOTIFY and not alone and g.urgent < self.agree:
+        can_notify = self.engine.limit(e, Action.NOTIFY)[0] is Action.NOTIFY
+        if action is Action.NOTIFY and not alone and g.urgent < self.agree and can_notify:
             self._push(at, ("recheck", e))
         elif action is Action.DIGEST and not alone and g.action is not Action.DIGEST:
             # 一次看多条时，大模型容易把闲聊也列进汇总。分类器也觉得不像正事的就只记录
-            self.out.decisions[e.id] = Decision(Action.RECORD, at, "classifier", "不像正事，不进汇总")
+            self.decide(e, Action.RECORD, at, "classifier", "不像正事，不进汇总")
         else:
             super().settle(at, e, action, alone)

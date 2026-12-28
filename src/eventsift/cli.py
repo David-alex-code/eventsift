@@ -61,6 +61,21 @@ def cmd_replay(a: argparse.Namespace) -> None:
         print(f"{e.ts:8.1f}s  {mark}  {e.source}/{e.sender}：{e.summary}  （{v.reason}）", flush=True)
 
 
+def cmd_chat(a: argparse.Namespace) -> None:
+    from .live import Live, run
+
+    model = OpenAICompatible(a.base_url, a.model, os.environ.get(a.key_env, ""), json.loads(a.extra) if a.extra else None)
+    try:
+        classifier = _classifier()
+    except FileNotFoundError as err:
+        print(f"{err}\n先不用分类器，拿不准的都问大模型，会慢一些。\n")
+        classifier = None
+    events = list(read_events(a.events)) if a.events else generate(a.scenario, "dev", a.seed).events
+    live = Live(model, _engine(), classifier, a.rules)
+    print("信号开始进来了。直接说话就行，例如“球友群别吵我”“只有导师找我才提醒”“现在有哪些规则”“撤销”。输入“退出”结束。\n")
+    run(live, events, a.speed, lambda: input(), lambda s: print(s, flush=True))
+
+
 def cmd_bench(a: argparse.Namespace) -> None:
     if a.model == "mock":
         model = MockModel()
@@ -122,6 +137,18 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("file", type=Path)
     r.add_argument("--speed", type=float, default=60)
     r.set_defaults(func=cmd_replay)
+
+    c = sub.add_parser("chat", help="一边放信号，一边用一句话改规则（需要真模型）")
+    c.add_argument("--events", type=Path, help="要回放的事件文件，不给就现造一段")
+    c.add_argument("--scenario", choices=list(SPECS), default="storm")
+    c.add_argument("--seed", type=int, default=1)
+    c.add_argument("--speed", type=float, default=10)
+    c.add_argument("--rules", type=Path, default=Path("eventsift-rules.json"), help="规则存在哪个文件，下次启动还在")
+    c.add_argument("--model", required=True)
+    c.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    c.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
+    c.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
+    c.set_defaults(func=cmd_chat)
 
     b = sub.add_parser("bench", help="对比几条流水线")
     common(b)
