@@ -334,6 +334,9 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--out", type=Path)
     b.set_defaults(func=cmd_bench)
 
+    from .realeval import add_commands
+
+    add_commands(sub)
     a = p.parse_args(argv)
     a.func(a)
 
