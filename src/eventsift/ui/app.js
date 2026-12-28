@@ -30,7 +30,7 @@ function reflow(items, change) {
 const flow = (() => {
   const c = $("#flow"), g = c.getContext("2d"), N = 72, T = 30000, y = new Float32Array(N + 1), v = new Float32Array(N + 1), f = new Float32Array(N + 1);
   const dots = new Map(), from = { notifications: $("#src-notifications"), phone: $("#src-phone"), microphone: $("#src-microphone"), system: $("#src-system") };
-  let W = 0, L = 0, R = 0, base = 0, ink = "", soft = "", hot = "", running = false, last = 0, start = {}, tab = {}, floor = 0, frames = [];
+  let W = 0, L = 0, R = 0, base = 0, ink = "", soft = "", hot = "", running = false, last = 0, start = {}, home = {}, floor = 0, frames = [];
 
   function measure() {
     const d = devicePixelRatio || 1, box = c.getBoundingClientRect();
@@ -38,7 +38,7 @@ const flow = (() => {
     const half = Math.min(W / 2 - 34, 190); L = W / 2 - half; R = W / 2 + half;
     for (const k in from) { const b = from[k].getBoundingClientRect(); start[k] = { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }
     const n = $("nav").getBoundingClientRect(), t = $("#tab-digest").getBoundingClientRect();
-    base = start.system.y + (n.y - start.system.y) * .62; tab = { x: t.x + t.width / 2, y: t.y + t.height / 2 }; floor = $("main").getBoundingClientRect().y + 34;
+    base = start.system.y + (n.y - start.system.y) * .62; home = { x: t.x + t.width / 2, y: t.y + t.height / 2 }; floor = $("main").getBoundingClientRect().y + 34;
     paint(); wake();
   }
   function paint() {
@@ -60,11 +60,11 @@ const flow = (() => {
     wake();
   }
   // 结论来了。没有圆点可以变（窗口在后台、刚打开）就直接显示
-  function decide(id, action, land) {
+  function decide(id, action, land, to) {
     const d = dots.get(id);
     if (!d || document.hidden) { dots.delete(id); land(null); return; }
-    let landed = false; d.fate = action; d.land = x => { if (!landed) { landed = true; land(x); } }; wake();
-    if (action === "notify") setTimeout(() => d.land(null), 1600);  // 动画万一卡住，提醒也得出来
+    let landed = false; d.fate = action; d.to = to; d.land = x => { if (!landed) { landed = true; land(x); } }; wake();
+    if (["notify", "merge", "digest"].includes(action)) setTimeout(() => d.land(null), 1600);  // 动画万一卡住，内容也得出来
   }
   function settle(d, dt) {
     d.t += dt;
@@ -77,11 +77,11 @@ const flow = (() => {
       if (d.x < L + 20 || d.x > R - 20) { d.x = Math.max(L + 20, Math.min(R - 20, d.x)); d.vx = 0; }
       d.a = d.t < .5 ? 1 : .68 + .32 * Math.cos((d.t - .5) * 3.4);  // 等大模型的时候轻轻呼吸
       press(d.x, 4); d.y = height(d.x) - d.r;
-      if (d.fate && d.t > .07) { d.t = 0; d.a = 1; d.state = d.fate === "notify" ? "sink" : d.fate === "digest" ? "pass" : "melt"; if (d.state === "pass") d.from = { x: d.x, y: d.y }; }
+      if (d.fate && d.t > .07) { d.t = 0; d.a = 1; d.state = d.fate === "notify" ? "sink" : d.fate === "digest" || d.fate === "merge" ? "pass" : "melt"; if (d.state === "pass") d.from = { x: d.x, y: d.y }; }
     } else if (d.state === "melt") {                              // 不要紧：化在弦上
       d.a = Math.max(0, 1 - d.t / .3); d.y = height(d.x) - d.r * d.a; if (!d.a) finish(d);
     } else if (d.state === "pass") {                              // 正事：穿过去，落进“汇总”
-      const p = Math.min(1, d.t / .55), e = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
+      const p = Math.min(1, d.t / .55), tab = d.to || home, e = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
       d.x = d.from.x + (tab.x - d.from.x) * e; d.y = d.from.y + (tab.y - d.from.y) * p ** 1.7; d.a = 1 - Math.max(0, p - .8) * 5; if (p === 1) finish(d);
     } else if (d.state === "sink") {                              // 急事：把弦压到底，变红，冲过去
       const p = Math.min(1, d.t / .36); d.heat = p; d.r = 4.5 + 6.5 * p; press(d.x, 8 + 96 * p * p); d.y = height(d.x) - d.r;
@@ -135,8 +135,21 @@ function row(name, it) {
   who.append(el("span", "", it.where && it.source === "im" ? `${it.who} · ${it.where}` : it.who), time);
   body.append(who, el("div", "what", it.text)); ok.append(icon("check")); ok.ariaLabel = "看完了";
   li.append(mark, body, ok); li.dataset.id = it.id;
+  for (const x of it.more || []) also(li, x);
   ok.onclick = () => leave(name, li, 1); swipe(name, li);
   return li;
+}
+// 别处也在说同一件事：卡片上叠一个来源图标，点开看原话
+function also(li, it) {
+  let from = $(".from", li), rest = $(".rest > div", li);
+  if (!from) {
+    from = el("button", "from"); from.ariaExpanded = "false"; $(".who", li).append(from);
+    const fold = el("div", "rest"); fold.append(rest = el("div")); $(".what", li).after(fold);
+    from.onclick = () => { from.ariaExpanded = String(li.classList.toggle("open")); };
+  }
+  const pic = GLYPH[it.source] || "bell";
+  if (![...from.children].some(x => x.dataset.pic === pic)) { const i = icon(pic); i.dataset.pic = pic; from.append(i); }
+  const p = el("p"); p.append(el("span", "", it.who), it.text); rest.append(p); from.ariaLabel = `另外 ${rest.children.length} 处也在说`;
 }
 function count() {
   for (const n in lists) {
@@ -327,6 +340,18 @@ const on = {
   in(m) { flow.drop(m.id, m.family); },
   out(m) {
     const name = m.action === "notify" ? "alerts" : m.action === "digest" ? "digest" : "";
+    if (m.action === "merge") {
+      const find = () => [...lists.alerts.children].find(x => x.dataset.id === m.into), li = find(), box = li && tab === "alerts" ? $(".mark", li).getBoundingClientRect() : null;
+      const put = tries => {
+        const li = find();
+        if (!li) return tries ? setTimeout(put, 150, tries - 1) : add("digest", m.item, null);  // 那张卡片还没落下来；一直没有就是刚被划掉了
+        also(li, m.item);
+        move($(".mark", li), [{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: .3 }, { transform: "none" }], LIVELY);
+        move($(".from", li).lastChild, [{ transform: "scale(0)" }, { transform: "none" }], LIVELY);
+      };
+      flow.decide(m.id, "merge", () => put(20), box && box.y < innerHeight - 190 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null);
+      return;
+    }
     if (name === "alerts") chime();
     flow.decide(m.id, m.action, dot => { if (name) add(name, m.item, dot); });
   },

@@ -13,11 +13,13 @@ import heapq
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 
 from .classifier import Classifier, Guess, Route
 from .events import Action, Event
+from .merge import MAX_TOKENS, Merger, Shown, question, repeated
+from .merge import SYSTEM as MERGE_SYSTEM
 from .models import Model, Reply
 from .rulechat import RuleChat
 from .rules import RuleEngine
@@ -50,6 +52,7 @@ class Decision:
     at: float  # 得出结论的时刻
     by: str  # rule / classifier / model / fallback
     reason: str = ""
+    into: str | None = None  # 和先前这条提醒说的是同一件事，收进去了，没有再弹
 
 
 @dataclass
@@ -62,6 +65,7 @@ class Run:
     decisions: dict[str, Decision] = field(default_factory=dict)
     calls: int = 0
     rechecks: int = 0  # 其中单独复核疑似急事的次数
+    compares: int = 0  # 其中看是不是同一件事的次数
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_estimated: bool = False
@@ -148,7 +152,10 @@ class _Base:
 
     def decide(self, e: Event, action: Action, at: float, by: str, reason: str = "") -> None:
         """所有结论都从这里出去。"""
-        self.out.decisions[e.id] = Decision(action, at, by, reason)
+        self.finish(e, Decision(action, at, by, reason))
+
+    def finish(self, e: Event, d: Decision) -> None:
+        self.out.decisions[e.id] = d
 
     def reset(self) -> None: ...
 
@@ -275,13 +282,36 @@ class Cascade(Sift):
 
     name = "cascade"
 
-    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 7.0, agree: float = 0.5, **kw):
+    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 7.0, agree: float = 0.5, merge: bool = False, **kw):
+        """merge 打开后，不同来源说的同一件急事只提醒一次。"""
         super().__init__(model, concurrency, **kw)
-        self.classifier, self.urgent_wait, self.agree = classifier, urgent_wait, agree
+        self.classifier, self.urgent_wait, self.agree, self.merge = classifier, urgent_wait, agree, merge
 
     def reset(self) -> None:
         super().reset()
         self._guess: dict[str, Guess] = {}
+        self.merger = Merger() if self.merge else None
+
+    def finish(self, e: Event, d: Decision) -> None:
+        if self.merger and d.action is Action.NOTIFY and (like := self.merger.offer(e, self.engine.wanted(e))):
+            self._push(d.at, ("compare", (e, d, like)))
+        else:
+            super().finish(e, d)
+
+    def _compare(self, now: float, e: Event, d: Decision, like: list[Shown]) -> None:
+        o, into = self.out, None
+        for s in like:
+            _, now, reply = self.server.submit(now, lambda: self.model.chat(MERGE_SYSTEM, question(s, e), MAX_TOKENS))  # noqa: B023
+            o.calls += 1
+            o.compares += 1
+            o.tokens_in += reply.tokens_in
+            o.tokens_out += reply.tokens_out
+            if repeated(reply.text) and self.merger.fold(s, e):
+                into = s.id
+                break
+        else:
+            self.merger.add(e)
+        super().finish(e, replace(d, at=now, into=into))
 
     def on_unsure(self, now: float, e: Event) -> None:
         t0 = time.perf_counter()
@@ -300,6 +330,8 @@ class Cascade(Sift):
         if what == "recheck":
             self.out.rechecks += 1
             self.ask(now, [arg])
+        elif what == "compare":
+            self._compare(now, *arg)
         elif what is Route.SUSPECT:
             self.enqueue(now, arg, self.urgent_wait)
         elif what is Route.SWEEP:

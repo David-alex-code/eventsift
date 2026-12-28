@@ -126,10 +126,14 @@ class RuleEngine:
         after = r.limit(judged) if r else judged
         return after, f"你的规则：{r.said or r.id}" if after is not judged else ""
 
+    def wanted(self, e: Event) -> bool:
+        """用户点名要提醒的，不能因为像重复就不弹。"""
+        mine = self.user_rule(e)
+        return mine is not None and mine.mode == "set" and mine.action is Action.NOTIFY
+
     def judge(self, e: Event) -> Verdict:
         mine = self.user_rule(e)
-        # 刚说过“这个要提醒我”，之前当重复记下的就不能再拦
-        wanted = mine is not None and mine.mode == "set" and mine.action is Action.NOTIFY
+        wanted = self.wanted(e)
         # 窗口从第一次出现算起：一直重复的告警，每过一个窗口会重新判断一次，不会永远静音
         while self._seen:
             key, (first, *_) = next(iter(self._seen.items()))

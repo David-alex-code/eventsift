@@ -132,12 +132,14 @@ def cmd_live(a: argparse.Namespace) -> None:
         e, line = o.event, f"{o.event.sender or o.event.channel}：{o.event.summary}"
         if o.action is Action.DIGEST:
             digest.append(o)
-        if o.action is Action.NOTIFY:
+        if o.into:
+            say(f"  ↳ 同一件事：{line}")
+        elif o.action is Action.NOTIFY:
             say(f"\a【提醒】{line}（{o.reason}，{o.waited:.1f} 秒）")
         elif a.verbose:
             say(f"  [{names[o.action]}] {line}（{o.reason}）")
         if log:  # 默认只记时间和类别，不留内容和人名
-            row = {"ts": round(e.ts, 1), "source": e.source, "kind": e.kind, "action": o.action, "length": len(e.summary), "waited": round(o.waited, 2)}
+            row = {"ts": round(e.ts, 1), "source": e.source, "kind": e.kind, "action": o.action, "length": len(e.summary), "waited": round(o.waited, 2), "merged": bool(o.into)}
             log.write(json.dumps(row | ({"event": e.model_dump()} if a.log_text else {}), ensure_ascii=False) + "\n")
             log.flush()
 

@@ -14,6 +14,8 @@ from pathlib import Path
 from .classifier import Classifier, Guess, Route
 from .events import Action, Event
 from .floor import Floor
+from .merge import MAX_TOKENS, Shown, question, repeated
+from .merge import SYSTEM as MERGE_SYSTEM
 from .models import Interrupted, Model, Reply
 from .pipelines import CHAT_ONLY_SYSTEM
 from .rulechat import SYSTEM as RULES_SYSTEM
@@ -51,9 +53,17 @@ class Live:
         """问大模型。用户一说话就抛出 Interrupted，这几条要留着重问。"""
         return self.floor.judge(self.model, SYSTEM, render(events), 40 + 8 * len(events), timeout)
 
+    def compare(self, s: Shown, e: Event, timeout: float | None = None) -> bool:
+        """问大模型：e 是不是在重复 s 说的事。用户一说话就抛出 Interrupted。"""
+        return repeated(self.floor.judge(self.model, MERGE_SYSTEM, question(s, e), MAX_TOKENS, timeout).text)
+
+    def wanted(self, e: Event) -> bool:
+        with self._lock:
+            return self.engine.wanted(e)
+
     def warm_up(self) -> None:
-        """先把三段固定的提示词读一遍，用户说第一句话时就不用等了。"""
-        for system in (SYSTEM, RULES_SYSTEM, CHAT_ONLY_SYSTEM):
+        """先把四段固定的提示词读一遍，用户说第一句话时就不用等了。"""
+        for system in (SYSTEM, MERGE_SYSTEM, RULES_SYSTEM, CHAT_ONLY_SYSTEM):
             try:
                 self.floor.judge(self.model, system, "你好", 1)
             except Interrupted:
