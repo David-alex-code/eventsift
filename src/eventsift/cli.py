@@ -87,6 +87,10 @@ def _source(name: str, a: argparse.Namespace):
         from .sources.system import System
 
         return System()
+    if name == "phone":
+        from .sources.phone import Phone
+
+        return Phone()
     from .sources.microphone import Microphone, SenseVoice
 
     return Microphone(SenseVoice(a.speech), a.mic)
@@ -164,6 +168,38 @@ def cmd_live(a: argparse.Namespace) -> None:
     say(f"共 {sum(c.values())} 条信号：" + "，".join(f"{names[k]} {c[k]}" for k in Action))
     if log:
         log.close()
+
+
+def cmd_phone(a: argparse.Namespace) -> None:
+    """配对手机。收通知要另外运行 live --source phone，两者用同一个端口，不能同时开。"""
+    from .sources.phone import CODE_SECONDS, Phone, addresses, book_path, load, save
+
+    devices = load(book_path())
+    if a.list:
+        print("\n".join(d.name for d in devices.values()) or "没有配对过手机")
+        return
+    if a.remove:
+        kept = {k: d for k, d in devices.items() if d.name != a.remove}
+        if len(kept) == len(devices):
+            raise SystemExit(f"没有叫“{a.remove}”的手机")
+        save(book_path(), kept)
+        print(f"已取消配对：{a.remove}")
+        return
+    stop, paired = threading.Event(), []
+    phone = Phone(on_paired=lambda name: (paired.append(name), stop.set()))
+    code = phone.new_code()
+    timer = threading.Timer(CODE_SECONDS, stop.set)
+    timer.daemon = True
+    timer.start()
+    print(f"电脑地址  {' 或 '.join(addresses()) or '没找到，这台电脑连上局域网了吗？'}\n配对码    {code}\n\n在手机上填这两项，5 分钟内有效。按 Ctrl+C 取消。", flush=True)
+    try:
+        phone.run(lambda e: None, stop)
+        time.sleep(0.5)  # 等回答送到手机
+    except (OSError, RuntimeError, ValueError) as err:
+        raise SystemExit(str(err)) from None
+    except KeyboardInterrupt:
+        return
+    print(f"已配对：{paired[0]}。接收通知：eventsift live --source phone" if paired else "没有配对上，配对码已过期。")
 
 
 def cmd_app(a: argparse.Namespace) -> None:
@@ -289,7 +325,7 @@ def main(argv: list[str] | None = None) -> None:
     c.set_defaults(func=cmd_chat)
 
     w = sub.add_parser("live", help="接这台电脑上的真实信号：通知、系统状态、麦克风")
-    w.add_argument("--source", nargs="+", choices=["notifications", "system", "microphone"], default=["notifications", "system"], help="麦克风要写明才会打开")
+    w.add_argument("--source", nargs="+", choices=["notifications", "system", "microphone", "phone"], default=["notifications", "system"], help="麦克风和手机要写明才会打开")
     w.add_argument("--mic", default="", help="用哪个麦克风，写名字的一部分；不给就用系统默认的")
     w.add_argument("--list-mics", action="store_true", help="列出麦克风后退出")
     w.add_argument("--speech", type=Path, help="语音识别模型的文件夹")
@@ -303,6 +339,11 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--key-env", default="EVENTSIFT_API_KEY", help="从哪个环境变量读取 API Key")
     w.add_argument("--extra", help="附加到请求里的 JSON，例如关闭思考模式")
     w.set_defaults(func=cmd_live)
+
+    ph = sub.add_parser("phone", help="配对安卓手机，接收它转发的通知")
+    ph.add_argument("--list", action="store_true", help="列出配对过的手机")
+    ph.add_argument("--remove", metavar="名字", help="取消配对")
+    ph.set_defaults(func=cmd_phone)
 
     u = sub.add_parser("app", help="打开桌面界面")
     u.add_argument("--source", nargs="*", choices=["notifications", "system", "microphone"], default=["notifications", "system"], help="一开始就接上哪些")

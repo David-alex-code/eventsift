@@ -11,9 +11,10 @@ keywords = ["agent", "notification", "llm", "event-driven", "local-first"]
 dependencies = ["pydantic>=2.7", "httpx>=0.27", "numpy>=1.26"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "cryptography>=42"]
 train = ["torch>=2.4"]
 voice = ["sherpa-onnx>=2.0.4"]
+phone = ["cryptography>=42"]
 
 [project.urls]
 Repository = "https://github.com/David-alex-code/eventsift"

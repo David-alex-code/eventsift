@@ -6,6 +6,7 @@
 |---|---|
 | `eventsift app` | 桌面界面。加 `--demo` 播放合成信号 |
 | `eventsift live` | 命令行版，接真实信号 |
+| `eventsift phone` | 配对安卓手机，见[手机通知](phone.md) |
 | `eventsift chat` | 一边回放合成信号，一边改规则 |
 | `eventsift generate` | 生成合成信号和标准答案 |
 | `eventsift replay 文件` | 按原节奏回放信号，显示规则层的判断 |
@@ -15,7 +16,7 @@
 
 | 选项 | 命令 | 说明 |
 |---|---|---|
-| `--source` | `app`、`live` | 接哪些信号：`notifications`、`system`、`microphone`。默认前两种 |
+| `--source` | `app`、`live` | 接哪些信号：`notifications`、`system`、`microphone`，`live` 还有 `phone`。默认前两种 |
 | `--mic 名字` | `app`、`live` | 用哪个麦克风，写名字的一部分。`eventsift live --list-mics` 列出全部 |
 | `--demo 场景`、`--speed 倍速` | `app` | 场景：`daily`、`storm`、`repeat`、`urgent` |
 | `--base-url`、`--model` | 都有 | 大模型服务。`app` 不写模型名会自己问服务 |
