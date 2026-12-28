@@ -1,0 +1,87 @@
+"""调度台按真实时间跑一遍，和虚拟时钟上的 cascade 比：漏不漏、慢不慢。
+
+用法：bench_desk.py 模型名 服务地址 [压缩倍数] [种子…]。用调试语料，不碰正式试题；测的时候不要同时跑别的重活。
+"""
+
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from eventsift.classifier import Classifier  # noqa: E402
+from eventsift.desk import Desk  # noqa: E402
+from eventsift.live import Live  # noqa: E402
+from eventsift.metrics import score  # noqa: E402
+from eventsift.models import OpenAICompatible  # noqa: E402
+from eventsift.pipelines import Cascade, Decision, Run, warm_up  # noqa: E402
+from eventsift.rules import RuleEngine, default_rules  # noqa: E402
+from eventsift.scenarios import Chat, generate  # noqa: E402
+
+TALK = ("给我讲讲怎么挑西瓜，说细一点", "帮我想三个周末出去玩的点子")
+
+
+class Counting:
+    simulated = False
+
+    def __init__(self, model, run):
+        self.model, self.run, self.name = model, run, model.name
+
+    def chat(self, *a):
+        r = self.model.chat(*a)
+        self.run.calls += 1
+        self.run.tokens_in += r.tokens_in
+        self.run.tokens_out += r.tokens_out
+        return r
+
+
+def realtime(model, classifier, stream):
+    run, trouble, began = Run("desk", stream.name, model.name, False, 1), [], time.monotonic()
+    live = Live(Counting(model, run), RuleEngine(default_rules()), classifier)
+    desk = Desk(live, lambda o: run.decisions.__setitem__(o.event.id, Decision(o.action, o.event.ts + o.waited, "", o.reason)), trouble.append)
+
+    def at(ts):
+        time.sleep(max(0, began + ts - time.monotonic()))
+
+    def talk():
+        for c in stream.chats:
+            at(c.ts)
+            t0 = time.monotonic()
+            live.say(c.text, time.time())
+            run.chat_waits.append(time.monotonic() - t0)
+
+    t = threading.Thread(target=talk)
+    t.start()
+    for e in stream.events:
+        at(e.ts)
+        desk.emit(e)
+    t.join()
+    desk.close()
+    return run, trouble
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    model, times = OpenAICompatible(sys.argv[2], sys.argv[1], timeout=15), float((sys.argv[3:4] or ["25"])[0])
+    classifier = Classifier.load()
+    classifier.probs(["预热"])
+    warm_up(model)
+    print("| 种子 | 流水线 | 信号 | 急事漏报 | 误打扰 | 最慢提醒 | 超过 10 秒 | 模型调用 |\n|--:|---|--:|--:|--:|--:|--:|--:|")
+    for seed in [int(s) for s in sys.argv[4:]] or [1]:
+        s = generate("urgent", "dev", seed).compressed(times)
+        end = s.events[-1].ts
+        s.chats = [Chat(end * f, text) for f, text in zip((0.3, 0.6), TALK)]
+        cascade = Cascade(model, classifier=classifier, engine=lambda: RuleEngine(default_rules()), rule_chat=True).run(s)
+        desk, trouble = realtime(model, classifier, s)
+        for r in (cascade, desk):
+            k = score(r, s)
+            late = sum(d > 10 for d in k.urgent_delay)
+            print(f"| {seed} | {r.pipeline} | {k.events} | {k.missed}/{k.incidents} | {k.false_alarms} | {max(k.urgent_delay, default=0):.1f} 秒 | {late} | {k.calls} |", flush=True)
+        print(f"（两句闲聊从说完到答完：{'、'.join(f'{w:.1f} 秒' for w in desk.chat_waits)}；出错提示：{trouble or '无'}）", flush=True)
+
+
+if __name__ == "__main__":
+    main()

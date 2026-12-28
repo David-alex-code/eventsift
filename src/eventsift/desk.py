@@ -61,6 +61,7 @@ class Desk:
         self._pending: list[_Waiting] = []
         self._wake = threading.Condition()
         self._closing = False
+        self._reporting = threading.Lock()
         self._stop = threading.Event()
         self._sources: list[threading.Thread] = []
         self._workers = [threading.Thread(target=f, daemon=True) for f in (self._dispatch, self._consult)]
@@ -91,7 +92,11 @@ class Desk:
             w.join()
 
     def _report(self, w: _Waiting, got: tuple[Action, str]) -> None:
-        self.on_outcome(Outcome(w.event, *got, time.monotonic() - w.came))
+        try:
+            with self._reporting:  # 两个线程都会来报结论，一次只报一条
+                self.on_outcome(Outcome(w.event, *got, time.monotonic() - w.came))
+        except Exception as err:  # 比如硬盘满了写不了日志。线程不能死，否则后面的提醒全没了
+            self.on_trouble(f"有一条结论没能送到你面前（{got[0]}）：{err}")
 
     def _dispatch(self) -> None:
         while (got := self._inbox.get()) is not None:

@@ -103,6 +103,22 @@ def test_closing_finishes_everything_already_received():
     assert len(got) == 11
 
 
+def test_failing_to_report_one_outcome_does_not_stop_the_rest():
+    got, trouble = [], []
+
+    def show(o):
+        if "坏" in o.event.summary:
+            raise OSError("硬盘满了")
+        got.append(o.event.summary)
+
+    d = Desk(Live(Llm('{"notify":[1],"digest":[]}'), RuleEngine([]), ByWord()), show, trouble.append, urgent_wait=0.02)
+    for text in ("急 坏", "疑 坏", "急", "疑"):
+        d.emit(ev(text))
+        time.sleep(0.05)
+    d.close()
+    assert sorted(got) == ["急", "疑"] and len(trouble) == 2
+
+
 def test_broken_source_is_reported_and_others_keep_working():
     class Bad:
         title = "坏的"
