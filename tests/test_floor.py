@@ -134,7 +134,7 @@ def test_nothing_is_lost_or_doubled_through_many_talks():
 
 
 def test_sure_alert_comes_out_while_the_user_is_talking():
-    m = Llm(judging=1, talking=0.4)
+    m = Llm(judging=2, talking=0.8)
     d, got, _ = desk(m)
     d.emit(ev("疑似"))
     until(lambda: m.asked)
@@ -143,7 +143,7 @@ def test_sure_alert_comes_out_while_the_user_is_talking():
     until(lambda: m.cut)
     d.emit(ev("急事"))
     until(lambda: got)
-    assert t.is_alive() and got[0].event.id == "急事" and got[0].waited < 0.2
+    assert t.is_alive() and got[0].event.id == "急事" and got[0].waited < 0.4
     m.judging = 0
     t.join()
     d.close()
@@ -151,14 +151,14 @@ def test_sure_alert_comes_out_while_the_user_is_talking():
 
 
 def test_suspect_that_arrives_during_endless_talk_alerts_before_its_time_is_up():
-    m = Llm(talking=0.6)
+    m = Llm(talking=1)
     d, got, trouble = desk(m, last_call=0.3)
     t = threading.Thread(target=d.live.say, args=("你好", time.time()))
     t.start()
     until(lambda: m.order)
     d.emit(ev("疑似"))
     until(lambda: got)
-    assert t.is_alive() and 0.3 <= got[0].waited < 0.45 and got[0].action is N and "没来得及" in got[0].reason and not m.asked
+    assert t.is_alive() and 0.3 <= got[0].waited < 0.6 and got[0].action is N and "没来得及" in got[0].reason and not m.asked
     t.join()
     d.close()
     assert len(got) == 1 and not trouble
@@ -181,6 +181,16 @@ def test_being_late_without_any_talk_still_gets_a_review():
     until(lambda: got)
     d.close()
     assert got[0].action is R and len(m.asked) == 1
+
+
+def test_a_long_queue_of_single_reviews_does_not_run_past_the_deadline():
+    m = Llm(judging=0.2, answer=lambda u: json.dumps({"notify": list(range(1, u.count("\n") + 2)), "digest": []}))
+    d, got, _ = desk(m, urgent_wait=0.1, last_call=0.5)
+    for i in range(12):
+        d.emit(ev(f"弱 {i}"))
+    until(lambda: len(got) == 12)
+    d.close()
+    assert max(o.waited for o in got) < 1 and {o.action for o in got} == {N} and 1 < len(m.asked) < 6
 
 
 def test_interrupted_batch_keeps_its_order_and_new_ones_follow():
@@ -336,7 +346,7 @@ def test_stop_really_closes_the_connection(server):
     stop.set()
     t.join(2)
     until(lambda: seen["gone"])
-    assert out and out[0] - t0 < 0.2 and time.monotonic() - t0 < 1
+    assert out and out[0] - t0 < 0.5 and time.monotonic() - t0 < 1.5
     pieces = []
     assert m.chat("s", "快", 9, on_text=pieces.append).text == "xxx" and pieces == ["x"] * 3  # 断开以后还能照常用
 

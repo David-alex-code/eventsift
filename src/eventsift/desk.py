@@ -64,7 +64,7 @@ class Desk:
     ):
         """model_coming 为真表示大模型正在启动：疑似急事先等它，最多等 patience 秒。有把握的急事不受影响。
 
-        last_call 是疑似急事给对话让路的期限：收到后这么多秒还没问成，而用户还在说，就直接提醒。
+        last_call 是疑似急事的期限：收到后这么多秒，用户还在说，或者还在排队等单独复核，就直接提醒。
         """
         self.last_call = last_call
         self.model_coming, self.patience = model_coming, patience
@@ -141,9 +141,9 @@ class Desk:
 
     def _consult(self) -> None:
         while self._wait_until_due():
-            if not self.live.floor.quiet(self._can_yield()):
-                self._stop_yielding()
-            elif batch := self._take():
+            free = self.live.floor.quiet(self._can_yield())
+            self._give_up(talking=not free)
+            if free and (batch := self._take()):
                 self._ask(batch)
 
     def _hurry(self) -> None:
@@ -171,12 +171,13 @@ class Desk:
         with self._wake:
             return max(0.0, min([0.5, *(-self._overdue(w) for w in self._pending if w.guess.route is Route.SUSPECT)]))
 
-    def _stop_yielding(self) -> None:
+    def _give_up(self, talking: bool) -> None:
+        """到了期限就直接提醒。没人说话时，整批还是要问，但不再等一条条单独复核。"""
         with self._wake:
-            late = [w for w in self._pending if w.guess.route is Route.SUSPECT and self._overdue(w) >= 0]
+            late = [w for w in self._pending if w.guess.route is Route.SUSPECT and self._overdue(w) >= 0 and (talking or w.alone)]
             self._pending = [w for w in self._pending if w not in late]
         for w in late:
-            self._report(w, self.live.settle(w.event, Action.NOTIFY, "疑似急事，对话没停，没来得及复核"))
+            self._report(w, self.live.settle(w.event, Action.NOTIFY, "疑似急事，没来得及复核"))
 
     def _take(self) -> list[_Waiting]:
         with self._wake:

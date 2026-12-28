@@ -21,6 +21,7 @@ from eventsift.models import OpenAICompatible  # noqa: E402
 from eventsift.pipelines import Cascade, Decision, Run, warm_up  # noqa: E402
 from eventsift.rules import RuleEngine, default_rules  # noqa: E402
 from eventsift.scenarios import Chat, generate  # noqa: E402
+from eventsift.triage import SYSTEM  # noqa: E402
 
 TALK = ("给我讲讲怎么挑西瓜，说细一点", "帮我想三个周末出去玩的点子")
 
@@ -30,12 +31,20 @@ class Counting:
 
     def __init__(self, model, run):
         self.model, self.run, self.name = model, run, model.name
+        self.judged = self.tokens = self.cut = 0  # 只算后台判断。被打断的拿不到用量，只记次数
 
     interactive = True
 
     def chat(self, *a, **kw):
-        r = self.model.chat(*a, **kw)
+        judge = a[0] == SYSTEM
+        try:
+            r = self.model.chat(*a, **kw)
+        except Exception as err:
+            self.cut += type(err).__name__ == "Interrupted"
+            raise
         self.run.calls += 1
+        self.judged += judge
+        self.tokens += judge * (r.tokens_in + r.tokens_out)
         self.run.tokens_in += r.tokens_in
         self.run.tokens_out += r.tokens_out
         return r
@@ -43,7 +52,8 @@ class Counting:
 
 def realtime(model, classifier, stream, gap=None):
     run, trouble, began = Run("desk" if gap is None else f"desk，一直聊，隔 {gap:g} 秒", stream.name, model.name, False, 1), [], time.monotonic()
-    live = Live(Counting(model, run), RuleEngine(default_rules()), classifier)
+    run.meter = meter = Counting(model, run)
+    live = Live(meter, RuleEngine(default_rules()), classifier)
     desk = Desk(live, lambda o: run.decisions.__setitem__(o.event.id, Decision(o.action, o.event.ts + o.waited, "", o.reason)), trouble.append)
 
     def at(ts):
@@ -80,7 +90,7 @@ def main() -> None:
     classifier = Classifier.load()
     classifier.probs(["预热"])
     warm_up(model)
-    print("| 种子 | 流水线 | 信号 | 急事漏报 | 误打扰 | 最慢提醒 | 超过 10 秒 | 模型调用 |\n|--:|---|--:|--:|--:|--:|--:|--:|")
+    print("| 种子 | 流水线 | 信号 | 急事漏报 | 误打扰 | 最慢提醒 | 超过 10 秒 | 模型调用 | 其中判断 | 判断 Token | 被打断 |\n|--:|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
     for seed in [int(s) for s in sys.argv[4:]] or [1]:
         s = generate("urgent", "dev", seed).compressed(times)
         end = s.events[-1].ts
@@ -91,7 +101,9 @@ def main() -> None:
         for r in (cascade, desk, *(r for r, _ in chatty)):
             k = score(r, s)
             late = sum(d > 10 for d in k.urgent_delay)
-            print(f"| {seed} | {r.pipeline} | {k.events} | {k.missed}/{k.incidents} | {k.false_alarms} | {max(k.urgent_delay, default=0):.1f} 秒 | {late} | {k.calls} |", flush=True)
+            m = getattr(r, "meter", None)
+            extra = f"{m.judged} | {m.tokens} | {m.cut}" if m else "— | — | —"
+            print(f"| {seed} | {r.pipeline} | {k.events} | {k.missed}/{k.incidents} | {k.false_alarms} | {max(k.urgent_delay, default=0):.1f} 秒 | {late} | {k.calls} | {extra} |", flush=True)
         print(f"（两句闲聊从说完到答完：{'、'.join(f'{w:.1f} 秒' for w in desk.chat_waits)}；一直聊时没来得及复核：{'、'.join(str(sum('没来得及' in d.reason for d in r.decisions.values())) for r, _ in chatty)} 条；出错提示：{trouble + sum((t for _, t in chatty), []) or '无'}）", flush=True)
 
 

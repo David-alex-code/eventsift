@@ -21,10 +21,10 @@ from eventsift.events import Action, Event  # noqa: E402
 from eventsift.live import Live  # noqa: E402
 from eventsift.metrics import percentile  # noqa: E402
 from eventsift.models import OpenAICompatible  # noqa: E402
-from eventsift.pipelines import CHAT_ONLY_SYSTEM, warm_up  # noqa: E402
+from eventsift.pipelines import CHAT_ONLY_SYSTEM  # noqa: E402
 from eventsift.rules import RuleEngine  # noqa: E402
 from eventsift.scenarios import generate  # noqa: E402
-from eventsift.triage import SYSTEM  # noqa: E402
+from eventsift.triage import SYSTEM, render  # noqa: E402
 
 TALK = ("你好呀", "谢谢你", "你是谁", "今天天气不错", "晚安", "讲个很短的笑话", "一加一等于几", "用一句话夸夸我")
 
@@ -110,7 +110,10 @@ def main() -> None:
     model, turns, seed = OpenAICompatible(sys.argv[2], sys.argv[1], timeout=15), int((sys.argv[3:4] or ["24"])[0]), int((sys.argv[4:5] or ["1"])[0])
     if hasattr(model, "tune"):  # 旧版本没有
         model.tune()
-    warm_up(model, 5)
+        Live(model, RuleEngine([])).warm_up()  # 和界面一样，三段提示词各占一个槽位
+    rows = generate("storm", "dev", 1).events
+    for n in (1, 2, 5, 10, 20, 20):  # 有些后端第一次遇到某种长度要现编译
+        model.chat(SYSTEM, render(rows[:n]), 8)
     measure(model, 2, seed, False, (0, 0))
     print("| 情形 | 句数 | 首字 P50 / P95 / 最慢 | 说完到答完 P50 | 信号 | 判断调用 | 被打断 | 没来得及复核 | 信号最久等了 | 同时在跑 |\n|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
     for title, busy, n, gap in (("后台空闲", False, 8, (0, 0.2)), ("后台满载", True, turns, (0.3, 1.5)), ("满载，说个不停", True, turns // 2, (0, 0))):
