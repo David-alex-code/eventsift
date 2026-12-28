@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from eventsift.classifier import Guess, Route
-from eventsift.desk import Desk
+from eventsift.desk import Desk, _Waiting
 from eventsift.events import Action, Event
 from eventsift.live import Live
 from eventsift.merge import SYSTEM, Merger, clocks, figures, repeated
@@ -190,6 +190,16 @@ def test_a_long_talk_never_holds_an_alert_back():
         time.sleep(0.01)
     assert len(got) == 2 and got[1].into is None and got[1].waited < 1.5
     stop.set()
+    d.close()
+
+
+def test_comparing_never_pushes_an_alert_far_past_the_last_call():
+    d = Desk(Live(Says(SAME), RuleEngine([]), Sure()), lambda o: None, print, last_call=0.5, compare_wait=60)
+    d._wait_until_due = lambda: time.sleep(0.01) or not d._closing  # 不让它开始问，只看期限
+    d.merger.add(CHAT)
+    d._report(_Waiting(MAIL, None, time.monotonic() - 0.4, 0), (Action.NOTIFY, ""))
+    assert d._pending[0].limit == pytest.approx(1.0)
+    d._pending.clear()
     d.close()
 
 

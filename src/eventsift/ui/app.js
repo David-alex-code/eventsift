@@ -344,7 +344,7 @@ const on = {
       const find = () => [...lists.alerts.children].find(x => x.dataset.id === m.into), li = find(), box = li && tab === "alerts" ? $(".mark", li).getBoundingClientRect() : null;
       const put = tries => {
         const li = find();
-        if (!li) { if (tries) setTimeout(put, 150, tries - 1); return; }  // 那张卡片自己还没落下来
+        if (!li) return tries ? setTimeout(put, 150, tries - 1) : add("digest", m.item, null);  // 那张卡片还没落下来；一直没有就是刚被划掉了
         also(li, m.item);
         move($(".mark", li), [{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: .3 }, { transform: "none" }], LIVELY);
         move($(".from", li).lastChild, [{ transform: "scale(0)" }, { transform: "none" }], LIVELY);

@@ -126,7 +126,7 @@ class Desk:
             like = self.merger.offer(w.event, always=not ready or self.live.wanted(w.event))
             if like:
                 with self._wake:
-                    self._pending.append(_Waiting(w.event, None, w.came, time.monotonic(), like=tuple(like), reason=got[1], limit=waited + self.compare_wait))
+                    self._pending.append(_Waiting(w.event, None, w.came, time.monotonic(), like=tuple(like), reason=got[1], limit=min(waited + self.compare_wait, self.last_call + 0.5)))
                     self._wake.notify()
                 return
         self._tell(w, got)
