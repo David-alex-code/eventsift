@@ -1,6 +1,6 @@
 """录演示视频：真的分类器和大模型，合成的消息。不碰真实消息，也不录桌面。
 
-用法：record.py 输出文件夹 [场景…]，需要 playwright、edge-tts、ffmpeg 和 8091 端口上的大模型服务。
+用法：record.py 输出文件夹 [场景…]，不写场景就全录，写“拼接”就只把录好的接起来。需要 playwright、edge-tts、ffmpeg 和 8091 端口上的大模型服务。
 旁白由 edge-tts 合成，文字会发给微软的语音服务。
 """
 
@@ -38,7 +38,7 @@ NARRATION = {
     "merge": "同一件事，群里说一遍，监控又报一遍，只提醒你一次。后来的，收进同一张卡片。点开，能看到原话。",
     "talk": "你一开口，后台的判断马上让路，答完再接着干。消息再密，也不用等。",
     "label": "它判断得对不对，你说了算。每天花几分钟，标一下今天的消息。原文只留在内存里，关掉就没了。存下来的，只有你的答案。",
-    "score": "同样的信号，同一个模型。Token 少了百分之九十三点五。急事漏报，从十三件降到六件。提醒到的急事，全部在十秒以内。这是合成数据上的成绩，真实消息还在测。",
+    "score": "同样的信号，同一个模型。Token 少了百分之九十三点五。急事漏报，从十三件降到六件。提醒到的急事，全部在十秒以内。这是合成数据上的成绩。诈骗消息有时还会骗过它，真实消息也还没有测。",
     "end": "题库、评分脚本和每个模型的答卷，全部公开。欢迎拿你的系统来比一比。",
 }  # fmt: skip
 
@@ -59,8 +59,10 @@ def background(scene, seed, start, step, n, skip=()):
 
 
 FEED = {
-    "flow": [*background("daily", 1, 1.0, 0.62, 26), e(6.6, "im", "合租", "室友", "厨房水管爆了，水漫到客厅了"), e(12.6, "phone", "短信", "银行", "您的账户正在异地登录，如非本人操作请立即冻结", "notification")],
-    "rule": [e(0.3, "im", "球友群", "阿豪", "场地十分钟后就要被收走了，赶紧来人"), *background("daily", 2, 0.9, 1.3, 8), e(11.0, "im", "球友群", "小梁", "快点快点，三缺一就等你了"), e(14.0, "im", "家人", "妈妈", "你爸摔了一跤，正送去医院")],
+    # 诈骗消息有时会骗过它，这里不放，旁白和文档里都写明了
+    "flow": [*background("daily", 1, 1.0, 0.62, 26, skip=("表哥", "快件丢失")), e(5.9, "phone", "菜鸟驿站", "菜鸟驿站", "您的包裹已到驿站，请凭取件码领取", "notification"), e(6.7, "mail", "收件箱", "行政", "下周三前请提交年终总结"),
+             e(11.3, "im", "合租", "室友", "厨房水管爆了，水漫到客厅了"), e(14.0, "phone", "短信", "银行", "您的账户正在异地登录，如非本人操作请立即冻结", "notification")],
+    "rule": [e(0.3, "im", "球友群", "阿豪", "场地十分钟后就要被收走了，赶紧来人"), *background("daily", 2, 0.9, 1.3, 8), e(6.6, "im", "球友群", "小梁", "快点快点，三缺一就等你了"), e(8.6, "im", "家人", "妈妈", "你爸摔了一跤，正送去医院")],
     "merge": [e(0.6, "im", "运维值班", "小赵", "线上支付挂了！快来看"), *background("daily", 3, 1.2, 1.1, 8), e(4.2, "system", "监控", "告警", "支付服务不可用，错误率 98%", "alert")],
     "talk": background("storm", 1, 0.2, 0.28, 60),
     "label": [e(0.2, "im", "项目组", "阿文", "客户十分钟后到公司，方案还没打印"), e(0.5, "im", "高中同学", "阿远", "晚安各位"), e(0.8, "phone", "菜鸟驿站", "菜鸟驿站", "您的包裹已到驿站，请凭取件码领取", "notification"), e(1.1, "im", "家人", "妈妈", "周末回来吃饭吗"), e(1.4, "phone", "商城", "商城", "年货节满 300 减 50，点击领券", "notification"), e(1.7, "mail", "收件箱", "行政", "下周三前请提交年终总结")],
@@ -96,7 +98,9 @@ def act(name, page, wait):
         page.keyboard.press("Enter")
 
     if name == "rule":
-        type_in("球友群今晚别吵我", 3.2)
+        type_in("球友群今晚别吵我", 2.6)
+        wait(12.2)
+        page.click(".pill")
     elif name == "merge":
         page.wait_for_selector(".from", timeout=15000)
         page.wait_for_timeout(1900)
@@ -211,8 +215,7 @@ def chime(track, at):
             track[i : i + n] += tone[:n]
 
 
-def build(name, out, page, big, classifier, model):
-    cues = asyncio.run(speak(name, out))
+def build(name, cues, out, page, big, classifier, model):
     long = seconds(out / f"{name}.mp3") + (1.0 if name not in ("end", "talk", "merge") else 2.6)
     app = name in FEED
     pings = film(name, long, page, out, classifier, model) if app else []
@@ -257,11 +260,19 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     out = Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    names = sys.argv[2:] or list(NARRATION)
+    names = [] if "拼接" in sys.argv[2:] else sys.argv[2:] or list(NARRATION)
+    if names:
+        shoot(names, out)
+    if all((out / f"{n}.mp4").exists() for n in NARRATION):
+        join(out)
+
+
+def shoot(names, out):
     classifier = Classifier.load()
     classifier.probs(["预热"])
     model = OpenAICompatible("http://127.0.0.1:8091/v1", "qwen3.5-4b", timeout=15)
     model.tune()
+    talk = {n: asyncio.run(speak(n, out)) for n in names}  # playwright 占着事件循环，要在它之前做
     with sync_playwright() as pw:
         b = pw.chromium.launch(channel="msedge")
         page = b.new_context(viewport={"width": 440, "height": 859}, device_scale_factor=2, color_scheme="light").new_page()
@@ -269,14 +280,17 @@ def main():
         big.goto((HERE / "stage.html").as_uri())
         for n in names:
             t = time.time()
-            long, cues = build(n, out, page, big, classifier, model)
+            long, cues = build(n, talk[n], out, page, big, classifier, model)
             (out / f"{n}.json").write_text(json.dumps({"long": long, "cues": cues}, ensure_ascii=False), "utf-8")
             print(f"{n}：{long:.1f} 秒，制作用时 {time.time() - t:.0f} 秒", flush=True)
         b.close()
-    if all((out / f"{n}.mp4").exists() for n in NARRATION):
-        (out / "all.txt").write_text("".join(f"file '{n}.mp4'\n" for n in NARRATION), "utf-8")
-        sh("ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", 0, "-i", out / "all.txt", "-c", "copy", "-movflags", "+faststart", out / "demo.mp4")
-        print(f"成片 {seconds(out / 'demo.mp4'):.0f} 秒，{(out / 'demo.mp4').stat().st_size / 1e6:.1f} MB")
+
+
+def join(out):
+    (out / "all.txt").write_text("".join(f"file '{n}.mp4'\n" for n in NARRATION), "utf-8")
+    sh("ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", 0, "-i", out / "all.txt", "-vf", "scale=in_range=pc:out_range=tv,format=yuv420p", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
+       "-c:v", "libx264", "-preset", "slow", "-crf", 20, "-color_range", "tv", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out / "demo.mp4")  # fmt: skip
+    print(f"成片 {seconds(out / 'demo.mp4'):.0f} 秒，{(out / 'demo.mp4').stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -199,7 +199,7 @@ eventsift bench --split test --pipeline direct cascade --seeds 1 2 3 4 5 6 --mod
 eventsift bench --split test --pipeline direct cascade --scenario storm --compress 20 --seeds 1 2 --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8091/v1
 ```
 
-仓库里的 `test` 是复考用的那一套。第一条命令约 17 分钟。没有模型服务时，去掉 `--model` 和 `--base-url` 可以用模拟模型检查程序，数字不能当成绩。
+完整步骤和该看到的数字见[复现说明](reproduce.md)。仓库里的 `test` 是复考用的那一套。第一条命令约 17 分钟。没有模型服务时，去掉 `--model` 和 `--base-url` 可以用模拟模型检查程序，数字不能当成绩。
 
 对话优先的对比是 `tools/bench_talk.py`，服务要用[配置说明](configuration.md#模型放哪里)里的参数启动。
 

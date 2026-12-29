@@ -11,6 +11,7 @@
 | `eventsift generate` | 生成合成信号和标准答案 |
 | `eventsift replay 文件` | 按原节奏回放信号，显示规则层的判断 |
 | `eventsift bench` | 对比几条流水线，出成绩 |
+| `eventsift rhythm`、`outside`、`labels` | 真实评测：采集节奏、导入别人出的题、看标注汇总，见[真实评测](real-eval.md) |
 
 每个命令加 `-h` 看全部选项。常用的：
 

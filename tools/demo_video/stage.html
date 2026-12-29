@@ -33,7 +33,7 @@ td:first-child, th:first-child { text-align: left; padding-left: 0; } td:last-ch
 .links { display: grid; gap: 20px; font-size: 42px; }
 .sub { position: absolute; left: 0; right: 0; bottom: 48px; text-align: center; }
 .sub span { display: inline-block; font-size: 36px; line-height: 1.45; padding: 10px 28px; border-radius: 16px; background: #1d1d1fe6; color: #fff; max-width: 1050px; }
-body.side .sub { left: 100px; right: 760px; }
+body.side .sub { left: 150px; right: 760px; text-align: left; }
 </style></head><body><script>
 const S = {
   open: { full: 1, html: `<svg class="string" viewBox="0 0 1620 190"><path pathLength="1" d="M4 60 C 500 60 640 150 810 150 S 1120 60 1616 60"/><circle cx="810" cy="116" r="28"/></svg><h1 class="in" style="--n:.5">先筛选，再决定要不要问模型</h1><p class="in" style="--n:1">eventsift：让本地大模型全天看着消息，又不耽误跟你说话</p>` },
@@ -43,7 +43,7 @@ const S = {
   merge: { html: `<h1 class="in">同一件事<br>只响一次</h1><p class="in" style="--n:.4">后来的收进同一张卡片，点开看原话</p>` },
   talk: { html: `<h1 class="in">你一开口<br>后台就让路</h1><p class="in" style="--n:.4">后台满载时，95% 的话在 0.6 秒内开始回答</p>` },
   label: { html: `<h1 class="in">判断得对不对<br>你说了算</h1><p class="in" style="--n:.4">消息原文只留在内存，不写硬盘</p>` },
-  score: { full: 1, html: `<h1 class="in">同样的信号，同一个 4B 模型</h1><table class="in" style="--n:.6"><tr><th></th><th>来一条问一次</th><th>eventsift</th></tr><tr class="in" style="--n:3.2"><td>Token</td><td>1,311,459</td><td>85,576</td></tr><tr class="in" style="--n:6"><td>急事漏报</td><td>13 / 300</td><td>6 / 300</td></tr><tr class="in" style="--n:6.6"><td>误打扰</td><td>225</td><td>87</td></tr></table><p class="in" style="--n:9">6858 条合成信号，RTX 3060 笔记本，6GB 显存。真实消息还没有评测。</p>` },
+  score: { full: 1, html: `<h1 class="in">同样的信号，同一个 4B 模型</h1><table class="in" style="--n:.6"><tr><th></th><th>来一条问一次</th><th>eventsift</th></tr><tr class="in" style="--n:3.2"><td>Token</td><td>1,311,459</td><td>85,576</td></tr><tr class="in" style="--n:6"><td>急事漏报</td><td>13 / 300</td><td>6 / 300</td></tr><tr class="in" style="--n:6.6"><td>误打扰</td><td>225</td><td>87</td></tr></table><p class="in" style="--n:9">6858 条合成信号，RTX 3060 笔记本，6GB 显存。诈骗消息有时会骗过它，真实消息还没有评测。</p>` },
   end: { full: 1, html: `<h1 class="in">题库、评分脚本和答卷都公开</h1><div class="links"><p class="in" style="--n:.5">github.com/David-alex-code/eventsift</p><p class="in" style="--n:.7">modelscope.cn/models/Davidbud/eventsift</p></div>` },
 };
 function show(name) { const s = S[name]; document.body.className = s.full ? "full" : "side"; document.body.innerHTML = (s.full ? "" : `<div class="phone"></div>`) + `<div class="text">${s.html}</div>`; for (const a of document.getAnimations()) a.pause(); }
