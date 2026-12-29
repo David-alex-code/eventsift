@@ -13,6 +13,7 @@ from pathlib import Path
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from eventsift import look  # noqa: E402
 from eventsift.classifier import Classifier  # noqa: E402
 from eventsift.desk import Desk  # noqa: E402
 from eventsift.live import Live  # noqa: E402
@@ -37,7 +38,7 @@ class Counting:
     interactive = True
 
     def chat(self, *a, **kw):
-        judge = a[0] in (SYSTEM, MERGE_SYSTEM)
+        judge = a[0] in (SYSTEM, look.SYSTEM, look.CAREFUL, MERGE_SYSTEM)
         try:
             r = self.model.chat(*a, **kw)
         except Exception as err:

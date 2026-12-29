@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
+from . import look
 from .classifier import Guess, Route
 from .events import Action, Event
 from .live import Live
@@ -47,10 +48,9 @@ class _Waiting:
     guess: Guess | None  # 只有等着比对的才没有
     came: float
     due: float
-    alone: bool = False  # 要单独复核
+    alone: bool = False  # 要单独问，不和别的一起
     like: tuple[Shown, ...] = ()  # 已经定了要提醒，还要和这几条比一比是不是同一件事
     reason: str = ""
-    first: tuple[Action, str] | None = None  # 要看第二眼：第一遍的结论，这一眼也说不急时照它办
     limit: float | None = None  # 收到后这么多秒还没比完，就照常提醒
 
 
@@ -151,7 +151,7 @@ class Desk:
                 self._report(_Waiting(e, None, came, 0), g)
                 continue
             if g.check:
-                w = _Waiting(e, g, came, came, alone=True, first=(g.action, "细看后认为不急"))
+                w = _Waiting(e, g, came, came, alone=True)
             else:
                 w = _Waiting(e, g, came, came + (self.urgent_wait if g.route is Route.SUSPECT else self.max_wait))
             with self._wake:
@@ -170,7 +170,8 @@ class Desk:
             free = self.live.floor.quiet(self._can_yield())
             self._give_up(talking=not free)
             if free and (batch := self._take()):
-                self._ask(batch)
+                for part in self._split(batch):
+                    self._ask(*part)
 
     def _hurry(self) -> None:
         with self._wake:
@@ -182,7 +183,7 @@ class Desk:
         with self._wake:
             while not self._closing and self._hold():
                 self._wake.wait(0.2)
-            while not self._closing and len(self._pending) < self.max_batch:
+            while not self._closing and len(self._pending) < self.max_batch and sum(self._looks(w) for w in self._pending) < look.GROUP:
                 left = min((w.due for w in self._pending), default=None)
                 if left is not None and (left := left - time.monotonic()) <= 0:
                     break
@@ -206,9 +207,6 @@ class Desk:
             if w.like:
                 self.merger.add(w.event)
                 self._tell(w, (Action.NOTIFY, w.reason))
-                continue
-            if w.first and not w.guess.check:  # 第一遍已经说不急了，来不及看第二眼就照它办
-                self._report(w, self.live.settle(w.event, *w.first))
                 continue
             self._report(w, self.live.settle(w.event, Action.NOTIFY, "疑似急事，没来得及复核"))
 
@@ -245,35 +243,26 @@ class Desk:
             self.merger.add(w.event)
         self._tell(w, (Action.NOTIFY, w.reason), into)
 
-    def _second(self, w: _Waiting) -> None:
-        """第一遍说不急，但分类器有疑心：换一种问法再看一眼。"""
-        action, why = w.first
-        try:
-            if self.live.model is None:
-                raise RuntimeError("没有接大模型")
-            if self.live.second(w.guess.seen(w.event), w.guess.check, timeout=0.5):
-                action, why = Action.NOTIFY, "细看后认为急"
-        except Interrupted:
-            self._put_back([w])
-            return
-        except Exception as err:
-            if self.live.model is not None:
-                self.on_trouble(f"大模型这次没帮上忙：{err}")
-            if w.guess.check:
-                action, why = Action.NOTIFY, "疑似急事，没有大模型复核"
-        self._report(w, self.live.settle(w.event, action, why))
+    def _looks(self, w: _Waiting) -> bool:
+        return not w.like and self.live.doubtful(w.event, w.guess)
 
-    def _ask(self, batch: Sequence[_Waiting]) -> None:
+    def _split(self, batch: list[_Waiting]) -> list[tuple[list[_Waiting], bool]]:
+        """有疑心的让大模型细看，几条一组；其余的一起列编号。返回 (这一组, 是不是细看)。"""
+        looks = [w for w in batch if self._looks(w)]
+        rest = [w for w in batch if w not in looks]
+        return [(looks[i : i + look.GROUP], True) for i in range(0, len(looks), look.GROUP)] + ([(rest, False)] if rest else [])
+
+    def _ask(self, batch: Sequence[_Waiting], closely: bool) -> None:
         if batch[0].like:
             self._compare(batch[0])
             return
-        if batch[0].first:
-            self._second(batch[0])
-            return
         try:
             if self.live.model is None:
                 raise RuntimeError("没有接大模型")
-            said = parse(self.live.judge([w.guess.seen(w.event) for w in batch], timeout=0.5).text, len(batch))
+            if closely:
+                said = self.live.look([(w.event, w.guess) for w in batch], timeout=0.5)
+            else:
+                said = parse(self.live.judge([w.guess.seen(w.event) for w in batch], timeout=0.5).text, len(batch))
             if said is None:
                 raise ValueError("大模型的回答看不懂")
         except Interrupted:  # 用户说话了。一条都还没报，整批原样放回去，时间照旧从收到时算
@@ -286,6 +275,10 @@ class Desk:
                 action = Action.NOTIFY if w.guess.route is Route.SUSPECT else w.guess.action
                 self._report(w, self.live.settle(w.event, action, "疑似急事，没有大模型复核"))
             return
+        if closely:
+            for w, got in zip(batch, said, strict=True):
+                self._report(w, self.live.settle(w.event, *got))
+            return
         for w, action in zip(batch, said):
             if len(batch) > 1 and action is Action.NOTIFY and w.guess.urgent < self.agree:
                 self._put_back([replace(w, alone=True, due=w.came)])
@@ -293,7 +286,4 @@ class Desk:
             why = "大模型判断"
             if len(batch) > 1 and action is Action.DIGEST and w.guess.action is not Action.DIGEST:
                 action, why = Action.RECORD, "不像正事，不进汇总"
-            if action is not Action.NOTIFY and self.live.doubtful(w.event, w.guess):
-                self._put_back([replace(w, alone=True, due=w.came, first=(action, why))])
-            else:
-                self._report(w, self.live.settle(w.event, action, why))
+            self._report(w, self.live.settle(w.event, action, why))

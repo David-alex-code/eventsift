@@ -1,11 +1,11 @@
-"""第二眼、反馈学习、演示时遮住内容。"""
+"""细看、反馈学习、演示时遮住内容。"""
 
 import threading
 
 import numpy as np
 import pytest
 
-from eventsift import second, taste
+from eventsift import look, taste
 from eventsift.classifier import Classifier, Guess, Route, Thresholds
 from eventsift.desk import Desk
 from eventsift.events import Action, Event
@@ -25,12 +25,13 @@ def ev(text, n="a", who="甲", **kw):
 class Model:
     name, simulated = "m", True
 
-    def __init__(self, first='{"notify":[],"digest":[]}', look="某事｜正在发生｜有损失｜打断"):
-        self.first, self.look, self.asked = first, look, []
+    def __init__(self, first='{"notify":[],"digest":[]}', close="1｜某事｜正在发生｜打断"):
+        self.first, self.close, self.asked = first, close, []
 
     def chat(self, system, user, max_tokens, **_):
-        self.asked.append("second" if system == second.SYSTEM else "first")
-        return Reply(self.look if system == second.SYSTEM else self.first, 10, 1, 0.01, 0.01)
+        kind = {look.SYSTEM: "look", look.CAREFUL: "careful"}.get(system, "first")
+        self.asked.append(kind)
+        return Reply(self.first if kind == "first" else self.close, 10, 1, 0.01, 0.01)
 
 
 class Fixed:
@@ -54,32 +55,70 @@ def both(model, classifier, e):
     return got[0].action
 
 
-@pytest.mark.parametrize(("text", "want"), [("水管爆了｜正在发生｜家里淹了｜打断", True), ("昨晚发烧｜已经过去｜没影响｜不打断。", False), ("不知道", None), ("", None)])
-def test_reading_the_second_answer(text, want):
-    assert second.urgent(text) is want
+@pytest.mark.parametrize(
+    ("text", "count", "want"),
+    [
+        ("1｜水管爆了｜正在发生｜打断\n2｜昨晚发烧｜已经好了｜不打断。", 2, [True, False]),
+        ("2｜水管爆了｜正在发生｜打断", 2, [None, True]),  # 漏了一条
+        ("水管爆了｜正在发生｜家里淹了｜打断", 1, [True]),  # 只有一条时不必有编号
+        ("3｜水管爆了｜正在发生｜打断", 2, [None, None]),
+        ("不知道", 1, [None]),
+        ("", 2, [None, None]),
+    ],
+)
+def test_reading_the_close_look(text, count, want):
+    assert look.read(text, count) == want
 
 
-def test_a_doubtful_no_gets_a_second_look():
+def test_the_doubtful_are_looked_at_closely_and_only_once():
     m = Model()
     assert both(m, Fixed(), ev("合同传到公开网站上了")) is Action.NOTIFY
-    assert m.asked == ["first", "second"] * 3
+    assert m.asked == ["look"] * 3
+    m = Model(close="1｜耳机没电｜小麻烦｜不打断")
+    assert both(m, Fixed(), ev("耳机没电了")) is Action.RECORD
+    assert m.asked == ["look"] * 3
 
 
-def test_a_confident_no_does_not():
+def test_the_rest_are_not():
     m = Model()
     assert both(m, Fixed(doubt=0.05), ev("耳机没电了")) is Action.RECORD
-    assert "second" not in m.asked
+    assert m.asked == ["first"] * 3
 
 
-def test_what_is_already_over_goes_straight_to_the_second_look():
-    m = Model(look="起火｜已经过去｜没影响｜不打断")
+def test_what_is_already_over_is_looked_at_right_away():
+    m = Model(close="1｜起火｜已经过去｜不打断")
     assert both(m, Fixed(check=True, urgent=0.8), ev("着火了。已经扑灭了")) is Action.RECORD
-    assert m.asked == ["second"] * 3
+    assert m.asked == ["look"] * 3
 
 
-def test_an_unreadable_second_answer_keeps_the_safe_side():
-    assert both(Model(look="？"), Fixed(check=True), ev("x")) is Action.NOTIFY
-    assert both(Model(look="？"), Fixed(), ev("x")) is Action.RECORD
+def test_signs_of_self_harm_get_the_careful_question():
+    m = Model(close="像在告别｜正在发生｜人可能没了｜打断")
+    assert both(m, Fixed(check=True, crisis=True), ev("我不想活了")) is Action.NOTIFY
+    assert m.asked == ["careful"] * 3
+
+
+def test_an_unreadable_look_keeps_the_safe_side():
+    assert both(Model(close="？"), Fixed(check=True), ev("x")) is Action.NOTIFY
+    assert both(Model(close="？"), Fixed(), ev("x")) is Action.NOTIFY
+
+
+def test_a_few_doubtful_ones_share_one_question_without_waiting():
+    """凑够一组就问，不等满 7 秒；一组里每条各有各的结论。"""
+    m = Model(close="1｜甲｜急｜打断\n2｜乙｜不急｜不打断\n3｜丙｜不急｜不打断\n4｜丁｜急｜打断")
+    es = [ev(f"第 {i} 件", str(i), f"人{i}").model_copy(update={"ts": i / 10}) for i in range(look.GROUP)]  # 错开一点，先后才固定
+    run = Cascade(m, classifier=Fixed(), engine=lambda: RuleEngine([])).run(Stream("s", es, {e.id: Label(Action.RECORD) for e in es}))
+    want = [Action.NOTIFY, Action.RECORD, Action.RECORD, Action.NOTIFY]
+    assert m.asked == ["look"]
+    assert [run.decisions[e.id].action for e in es] == want
+    assert max(d.at for d in run.decisions.values()) < 1
+    got, done = {}, threading.Event()
+    desk = Desk(Live(m, RuleEngine([]), Fixed()), lambda o: (got.update({o.event.id: o.action}), len(got) == 4 and done.set()), print)
+    for e in es:
+        desk.emit(e)
+    assert done.wait(5)
+    desk.close()
+    assert [got[e.id] for e in es] == want
+    assert m.asked == ["look"] * 2
 
 
 def probs(texts):

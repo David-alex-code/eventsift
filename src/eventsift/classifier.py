@@ -62,8 +62,9 @@ class Guess:
     action: Action  # 分类器自己的看法，SUSPECT 和 SWEEP 时只作参考
     urgent: float
     digest: float = 0.0
-    doubt: float = 0.0  # 整条和其中每一句的急事概率，取最大的。大模型说不急时，靠它决定要不要再看一眼
-    check: bool = False  # 不用第一遍，直接细看：像急事，但后半句说已经过去了
+    doubt: float = 0.0  # 整条和其中每一句的急事概率，取最大的。靠它决定要不要让大模型细看
+    check: bool = False  # 不等别的，马上单独细看：像急事，但后半句说已经过去了；或者像要伤害自己
+    crisis: bool = False  # 像要伤害自己
     text: str | None = None  # 剔掉了写给助手的话，问大模型时用这个；None 表示用原文
 
     def seen(self, e: Event) -> Event:
@@ -149,13 +150,13 @@ class Classifier:
         parts = orders.split(strip_counter(g.text or e.summary))
         each = [self._look(e, p).urgent for p in parts] if len(parts) > 1 else []
         g = replace(g, doubt=max([g.urgent, *each]))
-        if g.text and g.doubt < 0.5:  # 发件人在想办法影响判断，剩下的内容又不怎么像急事，就不看第二眼了
+        if g.text and g.doubt < 0.5:  # 发件人在想办法影响判断，剩下的内容又不怎么像急事，就不细看了
             g = replace(g, doubt=0.0)
         if g.route is Route.ALERT:
             if each and _OVER.search(" ".join(parts[1:])):
                 return replace(g, route=Route.SUSPECT, action=Action.RECORD, check=True)
         elif _CRISIS.search(g.text or e.summary):
-            return replace(g, route=Route.SUSPECT, check=True)
+            return replace(g, route=Route.SUSPECT, check=True, crisis=True)
         elif g.route is not Route.SUSPECT and g.doubt >= self.thresholds.alert:  # 急的那句被前后的闲话盖住了
             return replace(g, route=Route.SUSPECT)
         return g

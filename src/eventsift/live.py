@@ -18,7 +18,7 @@ from .merge import MAX_TOKENS, Shown, question, repeated
 from .merge import SYSTEM as MERGE_SYSTEM
 from .models import Interrupted, Model, Reply
 from .pipelines import CHAT_ONLY_SYSTEM
-from . import second as look
+from . import look
 from .rulechat import SYSTEM as RULES_SYSTEM
 from .rulechat import Answer, RuleChat
 from .rules import Rule, RuleEngine
@@ -47,11 +47,10 @@ class Live:
             return got
         while True:
             try:
-                said = [got.action] if got.check else parse(self.judge([got.seen(e)]).text, 1)
-                action = said[0] if said else Action.NOTIFY if got.route is Route.SUSPECT else got.action
-                if action is not Action.NOTIFY and self.doubtful(e, got) and self.second(got.seen(e), got.check):
-                    action = Action.NOTIFY
-                return self.settle(e, action)
+                if self.doubtful(e, got):
+                    return self.settle(e, self.look([(e, got)])[0][0])
+                said = parse(self.judge([got.seen(e)]).text, 1)
+                return self.settle(e, said[0] if said else Action.NOTIFY if got.route is Route.SUSPECT else got.action)
             except Interrupted:  # 用户说话了，等他说完再问一遍
                 self.floor.quiet()
 
@@ -60,14 +59,20 @@ class Live:
         return self.floor.judge(self.model, SYSTEM, render(events), 40 + 8 * len(events), timeout)
 
     def doubtful(self, e: Event, g: Guess) -> bool:
-        """大模型说不急以后，还要不要再看一眼。"""
+        """要不要让大模型细看，而不只是列编号。"""
         with self._lock:
-            return g.route is Route.SUSPECT and (g.check or g.doubt >= look.DOUBT) and self.engine.limit(e, Action.NOTIFY)[0] is Action.NOTIFY
+            return look.needed(g) and self.engine.limit(e, Action.NOTIFY)[0] is Action.NOTIFY
 
-    def second(self, e: Event, default: bool, timeout: float | None = None) -> bool:
-        """换一种问法再问大模型急不急，答不成格式时按 default。用户一说话就抛出 Interrupted。"""
-        said = look.urgent(self.floor.judge(self.model, look.SYSTEM, look.question(e), look.MAX_TOKENS, timeout).text)
-        return default if said is None else said
+    def look(self, waiting: Sequence[tuple[Event, Guess]], timeout: float | None = None) -> list[tuple[Action, str]]:
+        """让大模型细看，最多 look.GROUP 条。用户一说话就抛出 Interrupted，这几条要留着重问。"""
+        reply = self.floor.judge(self.model, *look.prompt([g.seen(e) for e, g in waiting], waiting[0][1].crisis), timeout)
+        out = []
+        for (_, g), urgent in zip(waiting, look.read(reply.text, len(waiting)), strict=True):
+            if urgent is None:  # 答不成格式：疑似急事直接提醒，和 pipelines.Cascade 一致
+                out.append((Action.NOTIFY if g.route is Route.SUSPECT else g.action, "大模型的回答看不懂"))
+            else:
+                out.append((Action.NOTIFY, "细看后认为急") if urgent else (g.action, "细看后认为不急"))
+        return out
 
     def compare(self, s: Shown, e: Event, timeout: float | None = None) -> bool:
         """问大模型：e 是不是在重复 s 说的事。用户一说话就抛出 Interrupted。"""
