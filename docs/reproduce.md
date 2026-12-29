@@ -61,11 +61,11 @@ python tools/compare_models.py runs/repro models/Qwen3.5-4B-Q4_K_M.gguf
 | 流水线 | 模型调用 | Token | 急事漏报 | 误打扰 | 重复提醒 | 正事丢失 |
 |---|--:|--:|--:|--:|--:|--:|
 | direct | 3429 | 655,484 | 7/150 | 103 | 100 | 18/243 |
-| cascade | 235 | 64,219 | 1/150 | 33 | 0 | 5/243 |
+| cascade | 203 | 37,583 | 2/150 | 32 | 0 | 5/243 |
 
 `rulechat.txt` 应该是 60/62，`merge.txt` 应该是 18/24 和 31/32。
 
-cascade 那一行是 0.11.0 的。想得到 README 里复考的数字（190 次调用、37,402 Token、漏报 3/150），请用 0.10.1 的代码。上面这些数字，2026-12-29 用 0.11.0 完整跑过一遍。
+cascade 那一行是 0.12.0 的。想得到 README 里复考的数字（190 次调用、37,402 Token、漏报 3/150），请用 0.10.1 的代码。上面这些数字，2026-12-29 用 0.12.0 完整跑过一遍。
 
 2026-12-28 我们用一份新克隆的代码、全新的虚拟环境（numpy 2.6.0、httpx 0.29.0、pydantic 2.14.4）走过一遍（当时的程序），6858 条结论和正式成绩逐条相同，用时约 21 分钟。模型文件用的是本机已有的，核对过校验值，没有重新下载；电脑也是同一台，还没有在别的电脑上试过。
 
@@ -77,7 +77,7 @@ cascade 那一行是 0.11.0 的。想得到 README 里复考的数字（190 次�
 |---|---|
 | 四个模型对比 | `python tools/compare_models.py 输出文件夹 模型.gguf …` |
 | 消息密集时的对话延迟 | `eventsift bench --split test --pipeline direct cascade --scenario storm --compress 20 --seeds 1 2 --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8091/v1` |
-| 更像真实消息的考题、从反馈里学习 | `python tools/eval_life.py` 和 `python tools/eval_life_extra.py`，参数见[记录](../results/2026-12-29-life.md#复现) |
+| 更像真实消息的考题、从反馈里学习 | `python tools/eval_life.py` 和 `python tools/eval_life_extra.py`，参数见[第一套](../results/2026-12-29-life.md#复现)和[第二套](../results/2026-12-29-life2.md#复现)的记录 |
 | 消息里夹带命令 | `python tools/eval_injection2.py`，参数见[记录](../results/2026-12-29-injection2.md#复现)；第一套题用 `tools/eval_injection.py` |
 | 对话优先 | `python tools/bench_talk.py`，服务参数见[配置说明](configuration.md#模型放哪里) |
 | 重新训练分类器 | 见[配置说明](configuration.md#自己训练分类器)。会有细微差别，不会逐位相同 |
