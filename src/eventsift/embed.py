@@ -129,6 +129,14 @@ class Embedder:
 
     def cls(self, text: str) -> np.ndarray:
         """最后一层的 [CLS] 向量，没有归一化。"""
+        return self.run(text)[0]
+
+    def both(self, text: str) -> np.ndarray:
+        """中间一层的平均和最后一层的 [CLS] 接在一起。微调只动了后一半层，中间层还留着句子本来的意思。"""
+        last, middle = self.run(text)
+        return np.concatenate([middle, last])
+
+    def run(self, text: str) -> tuple[np.ndarray, np.ndarray]:
         ids = self.tok.encode(text)
         n, h = len(ids), self.heads
         x = self.w["embeddings.word_embeddings.weight"][ids]
@@ -147,7 +155,9 @@ class Embedder:
             x = self._norm(f"{p}.attention.output.LayerNorm", x + self._linear(f"{p}.attention.output.dense", mixed))
             y = self._linear(f"{p}.output.dense", _gelu(self._linear(f"{p}.intermediate.dense", x)))
             x = self._norm(f"{p}.output.LayerNorm", x + y)
-        return x[0]
+            if i == self.layers // 2 - 1:
+                middle = x.mean(0)
+        return x[0], middle
 
     def _one(self, text: str) -> np.ndarray:
         v = self.cls(text)

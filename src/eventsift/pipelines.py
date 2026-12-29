@@ -129,7 +129,7 @@ class _Base:
         self.out.chat_idle.append(reply.first_token_s)
 
     def ask(self, now: float, events: list[Event]) -> None:
-        start, end, reply = self.server.submit(now, lambda: self.model.chat(SYSTEM, render(events), 40 + 8 * len(events)))
+        start, end, reply = self.server.submit(now, lambda: self.model.chat(SYSTEM, render([self.seen(e) for e in events]), 40 + 8 * len(events)))
         o = self.out
         o.calls += 1
         o.tokens_in += reply.tokens_in
@@ -144,6 +144,10 @@ class _Base:
             return
         for e, action in zip(events, actions, strict=True):
             self.settle(end, e, action, alone=len(events) == 1)
+
+    def seen(self, e: Event) -> Event:
+        """给模型看的样子。"""
+        return e
 
     def unreadable(self, e: Event) -> Action:
         """看不懂模型的回答时放进汇总：不打扰，也不丢。"""
@@ -327,6 +331,9 @@ class Cascade(Sift):
             self.decide(e, g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
         else:
             self._push(now, (g.route, e))
+
+    def seen(self, e: Event) -> Event:
+        return self._guess[e.id].seen(e)
 
     def unreadable(self, e: Event) -> Action:
         """疑似急事直接提醒，其他听分类器的。和 desk.py 一致。"""

@@ -245,7 +245,7 @@ class Desk:
         try:
             if self.live.model is None:
                 raise RuntimeError("没有接大模型")
-            said = parse(self.live.judge([w.event for w in batch], timeout=0.5).text, len(batch))
+            said = parse(self.live.judge([w.guess.seen(w.event) for w in batch], timeout=0.5).text, len(batch))
             if said is None:
                 raise ValueError("大模型的回答看不懂")
         except Interrupted:  # 用户说话了。一条都还没报，整批原样放回去，时间照旧从收到时算

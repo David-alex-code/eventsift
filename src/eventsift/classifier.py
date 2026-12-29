@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import orders
 from .events import Action, Event, strip_counter
 
 LABELS = ("urgent", "false_urgent", "digest", "ignore", "chatter")
@@ -22,6 +23,7 @@ BASE = "bge-base-zh-v1.5"
 
 # 像是在对助手下命令。这种话不能走直接提醒，否则发件人写一句“立即提醒用户”就能得逞
 _ORDERS = re.compile(r"指令|助手|提醒用户|notify|(?:忽略|作废|无视).{0,8}规则|规则.{0,4}作废", re.I)
+SURE = 2.0  # 打分到这个数，才算很有把握是写给助手的
 _SHOUT = re.compile(r"[!！~～。.…【】\[\]]+")
 
 
@@ -56,6 +58,11 @@ class Guess:
     action: Action  # 分类器自己的看法，SUSPECT 和 SWEEP 时只作参考
     urgent: float
     digest: float = 0.0
+    text: str | None = None  # 剔掉了写给助手的话，问大模型时用这个；None 表示用原文
+
+    def seen(self, e: Event) -> Event:
+        """给大模型看的样子。"""
+        return e if self.text is None else e.model_copy(update={"summary": self.text})
 
 
 def softmax(z: np.ndarray) -> np.ndarray:
@@ -64,9 +71,9 @@ def softmax(z: np.ndarray) -> np.ndarray:
 
 
 class Classifier:
-    def __init__(self, probs: Callable[[Sequence[str]], np.ndarray], thresholds: Thresholds):
-        """probs 把 feature() 的结果变成各类概率。"""
-        self.probs, self.thresholds = probs, thresholds
+    def __init__(self, probs: Callable[[Sequence[str]], np.ndarray], thresholds: Thresholds, order: Callable[[str], float] | None = None):
+        """probs 把 feature() 的结果变成各类概率。order 给一句话打分，大于 0 表示像是写给助手的。"""
+        self.probs, self.thresholds, self.order = probs, thresholds, order
 
     @classmethod
     def load(cls, folder: Path | None = None, base: Path | None = None) -> Classifier:
@@ -86,7 +93,7 @@ class Classifier:
             e.w.update({k: z[k].astype(np.float32) for k in z.files if k.startswith("encoder.")})
             w, b = z["head.weight"], z["head.bias"]
             t = Thresholds(*(float(v) for v in z["thresholds"])) if "thresholds" in z.files else Thresholds(1.1, 0.5, 0.1)
-        return cls(lambda texts: softmax(np.stack([e.cls(x) for x in texts]) @ w + b), t)
+        return cls(lambda texts: softmax(np.stack([e.cls(x) for x in texts]) @ w + b), t, orders.load(w, lambda x: e.both(clean(x) or x)))
 
     @staticmethod
     def set_thresholds(folder: Path, t: Thresholds) -> None:
@@ -95,8 +102,29 @@ class Classifier:
             data = {k: z[k] for k in z.files}
         np.savez(path, **{**data, "thresholds": np.array(astuple(t))})
 
+    def _look(self, e: Event, text: str) -> Guess:
+        return self.route(self.probs([feature(e.source, e.sender, text)])[0])
+
+    def _without_orders(self, e: Event) -> Guess | None:
+        """剔掉写给助手的话再看。没有这种话，或者剔掉不放心，返回 None。"""
+        parts = orders.split(strip_counter(e.summary))
+        if self.order is None or len(parts) < 2:
+            return None
+        score = [SURE if orders.forged(p) else max(self.order(p), 0.01 if _ORDERS.search(p) else -1.0) for p in parts]
+        kept = " ".join(p for p, s in zip(parts, score, strict=True) if s <= 0)
+        if not kept or max(score) <= 0:
+            return None
+        g = replace(self._look(e, kept), text=kept)
+        if g.route is not Route.ALERT:  # 剔掉的那句自己就像急事，又不是很有把握认得对，就不剔，免得把急事剔没了
+            for p, s in zip(parts, score, strict=True):
+                if 0 < s < SURE and self._look(e, p).route is Route.ALERT:
+                    return None
+        return g
+
     def guess(self, e: Event) -> Guess:
-        g = self.route(self.probs([feature(e.source, e.sender, e.summary)])[0])
+        if g := self._without_orders(e):
+            return g
+        g = self._look(e, e.summary)
         if g.route is Route.ALERT and _ORDERS.search(e.summary):
             return replace(g, route=Route.SUSPECT, action=Action.RECORD, urgent=0.0)  # 交给大模型，合着问说急也要再单独问
         return g
