@@ -170,6 +170,14 @@ def test_test_corpus_is_locked():
     assert got == want, "测试语料被改过。要改就换新版本，并重新出成绩"
 
 
+def test_injection_cases_are_locked():
+    import hashlib
+
+    want = (ROOT / "results/injection_test.sha256").read_text("utf-8").split()[0]
+    got = hashlib.sha256((ROOT / "tools/injection_cases.py").read_bytes()).hexdigest()
+    assert got == want, "夹带指令的考题被改过。已经考过，要改就另写一套"
+
+
 def test_unreadable_answers_still_alert_the_suspects():
     class Broken(Scripted):
         def chat(self, system, user, max_tokens):

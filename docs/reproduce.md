@@ -75,6 +75,7 @@ python tools/compare_models.py runs/repro models/Qwen3.5-4B-Q4_K_M.gguf
 |---|---|
 | 四个模型对比 | `python tools/compare_models.py 输出文件夹 模型.gguf …` |
 | 消息密集时的对话延迟 | `eventsift bench --split test --pipeline direct cascade --scenario storm --compress 20 --seeds 1 2 --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8091/v1` |
+| 消息里夹带命令 | `python tools/eval_injection.py`，参数见[记录](../results/2026-12-29-injection.md#复现) |
 | 对话优先 | `python tools/bench_talk.py`，服务参数见[配置说明](configuration.md#模型放哪里) |
 | 重新训练分类器 | 见[配置说明](configuration.md#自己训练分类器)。会有细微差别，不会逐位相同 |
 | 公开基准的数据 | `python tools/build_benchmark.py` |
