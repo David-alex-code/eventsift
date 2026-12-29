@@ -18,9 +18,11 @@ from .merge import MAX_TOKENS, Shown, question, repeated
 from .merge import SYSTEM as MERGE_SYSTEM
 from .models import Interrupted, Model, Reply
 from .pipelines import CHAT_ONLY_SYSTEM
+from . import second as look
 from .rulechat import SYSTEM as RULES_SYSTEM
 from .rulechat import Answer, RuleChat
 from .rules import Rule, RuleEngine
+from .taste import Taste
 from .triage import SYSTEM, parse, render
 
 
@@ -34,6 +36,7 @@ class Live:
         self.history: deque[tuple[Event, Action]] = deque(maxlen=500)
         self.rules = RuleChat(model, engine, self.history, rules_path)
         self.counts: Counter[Action] = Counter()
+        self.taste = Taste()  # 界面会换成存盘的那份
         self.floor = Floor()
         self._lock = threading.Lock()  # 只护住规则和历史，调用模型时不占着
 
@@ -44,14 +47,27 @@ class Live:
             return got
         while True:
             try:
-                said = parse(self.judge([got.seen(e)]).text, 1)
-                return self.settle(e, said[0] if said else Action.NOTIFY if got.route is Route.SUSPECT else got.action)
+                said = [got.action] if got.check else parse(self.judge([got.seen(e)]).text, 1)
+                action = said[0] if said else Action.NOTIFY if got.route is Route.SUSPECT else got.action
+                if action is not Action.NOTIFY and self.doubtful(e, got) and self.second(got.seen(e), got.check):
+                    action = Action.NOTIFY
+                return self.settle(e, action)
             except Interrupted:  # 用户说话了，等他说完再问一遍
                 self.floor.quiet()
 
     def judge(self, events: Sequence[Event], timeout: float | None = None) -> Reply:
         """问大模型。用户一说话就抛出 Interrupted，这几条要留着重问。"""
         return self.floor.judge(self.model, SYSTEM, render(events), 40 + 8 * len(events), timeout)
+
+    def doubtful(self, e: Event, g: Guess) -> bool:
+        """大模型说不急以后，还要不要再看一眼。"""
+        with self._lock:
+            return g.route is Route.SUSPECT and (g.check or g.doubt >= look.DOUBT) and self.engine.limit(e, Action.NOTIFY)[0] is Action.NOTIFY
+
+    def second(self, e: Event, default: bool, timeout: float | None = None) -> bool:
+        """换一种问法再问大模型急不急，答不成格式时按 default。用户一说话就抛出 Interrupted。"""
+        said = look.urgent(self.floor.judge(self.model, look.SYSTEM, look.question(e), look.MAX_TOKENS, timeout).text)
+        return default if said is None else said
 
     def compare(self, s: Shown, e: Event, timeout: float | None = None) -> bool:
         """问大模型：e 是不是在重复 s 说的事。用户一说话就抛出 Interrupted。"""
@@ -62,8 +78,8 @@ class Live:
             return self.engine.wanted(e)
 
     def warm_up(self) -> None:
-        """先把四段固定的提示词读一遍，用户说第一句话时就不用等了。"""
-        for system in (SYSTEM, MERGE_SYSTEM, RULES_SYSTEM, CHAT_ONLY_SYSTEM):
+        """先把五段固定的提示词读一遍，用户说第一句话时就不用等了。"""
+        for system in (SYSTEM, look.SYSTEM, MERGE_SYSTEM, RULES_SYSTEM, CHAT_ONLY_SYSTEM):
             try:
                 self.floor.judge(self.model, system, "你好", 1)
             except Interrupted:
@@ -81,6 +97,8 @@ class Live:
                 return v.action, v.reason
         if self.classifier is None:
             return _NO_GUESS
+        if len(self.taste) and (trait := getattr(self.classifier, "trait", None)) and (want := self.taste.opinion(e, trait)):
+            return self.settle(e, want, "你说过这类要提醒" if want is Action.NOTIFY else "你说过这类不用提醒")
         g = self.classifier.guess(e)
         if silent or g.route in (Route.ALERT, Route.SETTLED):
             return self.settle(e, g.action, "分类器有把握" if g.route in (Route.ALERT, Route.SETTLED) else "你的规则不让提醒")

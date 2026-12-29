@@ -85,7 +85,16 @@ section ul { max-width: 520px; margin: auto; }
 .rest span { color: var(--soft); margin-right: 8px; }
 .done { align-self: center; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); transition: background .2s, color .2s; }
 .done svg { width: 19px; height: 19px; }
-.done:hover { background: var(--well); color: var(--ink); }
+.done:hover, .learn:hover { background: var(--well); color: var(--ink); }
+.learn { position: absolute; right: 12px; bottom: 8px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); opacity: 0; transform: scale(.7); transition: opacity .2s, transform .35s var(--spring), background .2s, color .2s; }
+.learn svg { width: 18px; height: 18px; }
+li:hover .learn, li:focus-within .learn { opacity: 1; transform: none; }
+.done { transition: background .2s, color .2s, transform .35s var(--spring); }
+li:hover .done, li:focus-within .done { transform: translateY(-14px); }
+#digest .learn { right: 4px; bottom: 4px; }
+/* 演示或全屏时盖住内容 */
+.what, .who span, .rest p { transition: filter .3s; }
+.veiled li:not(.peek) :is(.what, .who span, .rest p) { filter: blur(9px); user-select: none; }
 
 #digest li { position: relative; display: grid; grid-template-columns: 24px 1fr 32px; column-gap: 14px; padding: 12px 4px 13px; touch-action: pan-y; }
 #digest li + li::before { content: ""; position: absolute; inset: 0 4px auto 42px; height: 1px; background: var(--faint); }

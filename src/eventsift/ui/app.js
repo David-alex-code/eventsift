@@ -134,10 +134,20 @@ function row(name, it) {
   mark.append(icon(GLYPH[it.source] || "bell")); time.dataset.ts = it.ts;
   who.append(el("span", "", it.where && it.source === "im" ? `${it.who} · ${it.where}` : it.who), time);
   body.append(who, el("div", "what", it.text)); ok.append(icon("check")); ok.ariaLabel = "看完了";
-  li.append(mark, body, ok); li.dataset.id = it.id;
+  const learn = el("button", "learn"), up = name === "digest"; learn.append(icon(up ? "bell" : "mute")); learn.ariaLabel = learn.title = up ? "以后这类要提醒" : "以后这类不用提醒";
+  learn.onclick = async () => {
+    const r = await post("/taste", { id: it.id, alert: up }); if (!r || r.error) { note(el("p", "", r?.error || "没记住，再试一次")); return; }
+    leave(name, li, up ? 1 : -1); learned(r.who, up);
+  };
+  li.append(mark, body, learn, ok); li.dataset.id = it.id;
+  li.addEventListener("click", e => { if (document.body.classList.contains("veiled") && !e.target.closest("button")) li.classList.toggle("peek"); });
   for (const x of it.more || []) also(li, x);
   ok.onclick = () => leave(name, li, 1); swipe(name, li);
   return li;
+}
+function learned(who, up) {
+  const box = el("div", "rule"), b = el("button", "pill"); b.append(icon("undo"), "撤销"); b.onclick = () => { post("/taste/undo"); hush(); };
+  box.append(icon(up ? "bell" : "mute"), el("strong", "", who), el("small", "", up ? "这类以后提醒" : "这类以后不提醒"), b); note(box);
 }
 // 别处也在说同一件事：卡片上叠一个来源图标，点开看原话
 function also(li, it) {
@@ -437,7 +447,10 @@ const on = {
   hello(m) {
     flow.clear(); for (const n in lists) lists[n].replaceChildren(...m[n].map(x => row(n, x)));
     for (const n in m.sources) source(n, m.sources[n]);
-    if (m.review) review.ready(); setRules(m.rules); on.model({ state: m.model }); count(); on.pair({ card: m.pair });
+    if (m.review) review.ready(); setRules(m.rules); on.model({ state: m.model }); count(); on.pair({ card: m.pair }); on.busy({ what: m.busy });
+  },
+  busy(m) {  // 正在演示或全屏：照常弹出，但盖住内容，点一下才看得到
+    document.body.classList.toggle("veiled", !!m.what); if (!m.what) for (const x of document.querySelectorAll(".peek")) x.classList.remove("peek");
   },
   in(m) { flow.drop(m.id, m.family); },
   out(m) {
@@ -454,7 +467,7 @@ const on = {
       flow.decide(m.id, "merge", () => put(20), box && box.y < innerHeight - 190 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null);
       return;
     }
-    review.ready(); if (name === "alerts") chime();
+    review.ready(); if (name === "alerts" && !document.body.classList.contains("veiled")) chime();
     flow.decide(m.id, m.action, dot => { if (name) add(name, m.item, dot); });
   },
   source(m) { source(m.name, m); if (m.name === "phone" && m.state === "off" && $(".phones")) hush(); },

@@ -1,6 +1,6 @@
-"""本机状态：前台应用、CPU、内存、电量、磁盘。
+"""本机状态：前台应用、是不是在演示或全屏、CPU、内存、电量、磁盘。
 
-只记应用名，不读窗口标题，标题里常有聊天对象和文件名。
+只记应用名，不读窗口标题，标题里常有聊天对象和文件名；也不截屏，是不是在演示直接问 Windows。
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ class State:
     battery: int | None  # 没有电池时为 None
     plugged: bool
     disk_free_gb: float
+    busy: str = ""  # “演示”或“全屏”，都不是时为空
 
 
 class Watcher:
@@ -34,17 +35,22 @@ class Watcher:
         self.metric_every = metric_every
         self._app = ""
         self._metric_at = float("-inf")
+        self._busy = self._seen_busy = ""
         self._told: set[str] = set()  # 已经报过、还没恢复的告警，免得电量每掉 1% 就响一次
 
     def step(self, s: State, now: float) -> list[Event]:
         out = []
 
-        def add(source: str, kind: str, channel: str, text: str, urgency: int = 0) -> None:
-            out.append(Event(id=f"{channel}-{now:.3f}", ts=now, source=source, kind=kind, channel=channel, sender="系统", summary=text, urgency=urgency))
+        def add(source: str, kind: str, channel: str, text: str, urgency: int = 0, **attrs: object) -> None:
+            out.append(Event(attrs=attrs, id=f"{channel}-{now:.3f}", ts=now, source=source, kind=kind, channel=channel, sender="系统", summary=text, urgency=urgency))
 
         if s.app and s.app != self._app:
             self._app = s.app
             add("screen", "window_changed", "前台应用", f"切换到 {s.app}")
+        if s.busy == self._seen_busy != self._busy:  # 连着两次一样才算，切换窗口的一瞬间不算
+            old, self._busy = self._busy, s.busy
+            add("screen", "presence", "屏幕", f"开始{s.busy}" if s.busy else f"{old}结束", busy=s.busy)
+        self._seen_busy = s.busy
         if now - self._metric_at >= self.metric_every:
             self._metric_at = now
             add("system", "metric", "资源", f"CPU 占用 {s.cpu:.0f}%，内存占用 {s.memory:.0f}%")
@@ -111,8 +117,16 @@ class System:
             memory=memory.load,
             battery=power.percent if power.percent <= 100 else None,  # 255 表示不知道或没有电池
             plugged=power.ac != 0,
+            busy=self._occupied(),
             disk_free_gb=shutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free / 2**30,
         )
+
+    def _occupied(self) -> str:
+        """Windows 自己用这个接口决定要不要弹通知。"""
+        state = ctypes.c_int()
+        if ctypes.WinDLL("shell32").SHQueryUserNotificationState(ctypes.byref(state)):
+            return ""
+        return {2: "全屏", 3: "全屏", 4: "演示"}.get(state.value, "")
 
     def _foreground(self) -> str:
         pid = ctypes.c_uint32()

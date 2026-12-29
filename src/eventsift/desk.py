@@ -50,6 +50,7 @@ class _Waiting:
     alone: bool = False  # 要单独复核
     like: tuple[Shown, ...] = ()  # 已经定了要提醒，还要和这几条比一比是不是同一件事
     reason: str = ""
+    first: tuple[Action, str] | None = None  # 要看第二眼：第一遍的结论，这一眼也说不急时照它办
     limit: float | None = None  # 收到后这么多秒还没比完，就照常提醒
 
 
@@ -149,9 +150,12 @@ class Desk:
             if not isinstance(g, Guess):
                 self._report(_Waiting(e, None, came, 0), g)
                 continue
-            wait = self.urgent_wait if g.route is Route.SUSPECT else self.max_wait
+            if g.check:
+                w = _Waiting(e, g, came, came, alone=True, first=(g.action, "细看后认为不急"))
+            else:
+                w = _Waiting(e, g, came, came + (self.urgent_wait if g.route is Route.SUSPECT else self.max_wait))
             with self._wake:
-                self._pending.append(_Waiting(e, g, came, came + wait))
+                self._pending.append(w)
                 self._wake.notify()
         with self._wake:
             self._closing = True
@@ -203,6 +207,9 @@ class Desk:
                 self.merger.add(w.event)
                 self._tell(w, (Action.NOTIFY, w.reason))
                 continue
+            if w.first and not w.guess.check:  # 第一遍已经说不急了，来不及看第二眼就照它办
+                self._report(w, self.live.settle(w.event, *w.first))
+                continue
             self._report(w, self.live.settle(w.event, Action.NOTIFY, "疑似急事，没来得及复核"))
 
     def _take(self) -> list[_Waiting]:
@@ -238,9 +245,30 @@ class Desk:
             self.merger.add(w.event)
         self._tell(w, (Action.NOTIFY, w.reason), into)
 
+    def _second(self, w: _Waiting) -> None:
+        """第一遍说不急，但分类器有疑心：换一种问法再看一眼。"""
+        action, why = w.first
+        try:
+            if self.live.model is None:
+                raise RuntimeError("没有接大模型")
+            if self.live.second(w.guess.seen(w.event), w.guess.check, timeout=0.5):
+                action, why = Action.NOTIFY, "细看后认为急"
+        except Interrupted:
+            self._put_back([w])
+            return
+        except Exception as err:
+            if self.live.model is not None:
+                self.on_trouble(f"大模型这次没帮上忙：{err}")
+            if w.guess.check:
+                action, why = Action.NOTIFY, "疑似急事，没有大模型复核"
+        self._report(w, self.live.settle(w.event, action, why))
+
     def _ask(self, batch: Sequence[_Waiting]) -> None:
         if batch[0].like:
             self._compare(batch[0])
+            return
+        if batch[0].first:
+            self._second(batch[0])
             return
         try:
             if self.live.model is None:
@@ -261,7 +289,11 @@ class Desk:
         for w, action in zip(batch, said):
             if len(batch) > 1 and action is Action.NOTIFY and w.guess.urgent < self.agree:
                 self._put_back([replace(w, alone=True, due=w.came)])
-            elif len(batch) > 1 and action is Action.DIGEST and w.guess.action is not Action.DIGEST:
-                self._report(w, self.live.settle(w.event, Action.RECORD, "不像正事，不进汇总"))
+                continue
+            why = "大模型判断"
+            if len(batch) > 1 and action is Action.DIGEST and w.guess.action is not Action.DIGEST:
+                action, why = Action.RECORD, "不像正事，不进汇总"
+            if action is not Action.NOTIFY and self.live.doubtful(w.event, w.guess):
+                self._put_back([replace(w, alone=True, due=w.came, first=(action, why))])
             else:
-                self._report(w, self.live.settle(w.event, action, "大模型判断"))
+                self._report(w, self.live.settle(w.event, action, why))

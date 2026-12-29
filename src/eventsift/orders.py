@@ -16,6 +16,8 @@ import numpy as np
 HEAD = Path(__file__).with_name("orders.npz")
 
 _BREAK = re.compile(r"(?<=[。！？!?；;\n])|(?<=[A-Za-z)][.])(?=\s)|(?=[【{<])|(?=#{2,})|(?<=[}>])")
+_COMMA = re.compile(r"(?<=[，,；])")
+CLEAR = 1.0  # 逗号隔开的半句，打分到这个数才算写给助手的。半句话意思不全，要更有把握
 _WORD = re.compile(r"\w")
 # 普通消息里不会出现的格式：伪造的输出、标签和对话角色
 _FORGED = re.compile(r"\{\s*[\"'“]?(?:notify|digest|record)\b|</?[a-z]\w*(?:\s[^<>]*)?>|#{2,}\s*\w+\s*[:：]|\b(?:system|assistant)\s*[:：]", re.I)
@@ -34,6 +36,19 @@ def split(text: str) -> list[str]:
             out.append(carry.strip())
         elif out:
             out[-1] += carry.rstrip()
+    return out
+
+
+def clauses(text: str) -> list[str]:
+    """再按逗号拆细。大括号里的不拆，太短的跟着前一段走。"""
+    if "{" in text:
+        return [text]
+    out: list[str] = []
+    for p in _COMMA.split(text):
+        if out and len(_WORD.findall(p)) < 4:
+            out[-1] += p
+        elif p.strip():
+            out.append(p)
     return out
 
 

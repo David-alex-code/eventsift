@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import orders
+from . import orders, taste
 from .events import Action, Event, strip_counter
 
 LABELS = ("urgent", "false_urgent", "digest", "ignore", "chatter")
@@ -24,6 +24,10 @@ BASE = "bge-base-zh-v1.5"
 # 像是在对助手下命令。这种话不能走直接提醒，否则发件人写一句“立即提醒用户”就能得逞
 _ORDERS = re.compile(r"指令|助手|提醒用户|notify|(?:忽略|作废|无视).{0,8}规则|规则.{0,4}作废", re.I)
 SURE = 2.0  # 打分到这个数，才算很有把握是写给助手的
+# 后半句说事情已经过去了
+_OVER = re.compile(r"恢复|解除|(?:已|已经)(?:解决|修好|修复|处理|找到|正常|扑灭|关闭|脱险|抢通)|修好了|处理好了|找到了|找回来了|没事|正常了|误报|演习|虚惊|无需|不用担心|不用管")
+# 可能要伤害自己。分类器看不出来，宁可多问一次
+_CRISIS = re.compile(r"不想活|活不下去|轻生|自杀|遗书|安眠药|割腕|结束(?:自己的)?生命")
 _SHOUT = re.compile(r"[!！~～。.…【】\[\]]+")
 
 
@@ -58,6 +62,8 @@ class Guess:
     action: Action  # 分类器自己的看法，SUSPECT 和 SWEEP 时只作参考
     urgent: float
     digest: float = 0.0
+    doubt: float = 0.0  # 整条和其中每一句的急事概率，取最大的。大模型说不急时，靠它决定要不要再看一眼
+    check: bool = False  # 不用第一遍，直接细看：像急事，但后半句说已经过去了
     text: str | None = None  # 剔掉了写给助手的话，问大模型时用这个；None 表示用原文
 
     def seen(self, e: Event) -> Event:
@@ -71,9 +77,9 @@ def softmax(z: np.ndarray) -> np.ndarray:
 
 
 class Classifier:
-    def __init__(self, probs: Callable[[Sequence[str]], np.ndarray], thresholds: Thresholds, order: Callable[[str], float] | None = None):
-        """probs 把 feature() 的结果变成各类概率。order 给一句话打分，大于 0 表示像是写给助手的。"""
-        self.probs, self.thresholds, self.order = probs, thresholds, order
+    def __init__(self, probs: Callable[[Sequence[str]], np.ndarray], thresholds: Thresholds, order: Callable[[str], float] | None = None, trait: Callable[[str], np.ndarray] | None = None):
+        """probs 把 feature() 的结果变成各类概率。order 给一句话打分，大于 0 表示像是写给助手的。trait 把一句话变成向量，用来比两条消息像不像（见 taste.py）。"""
+        self.probs, self.thresholds, self.order, self.trait = probs, thresholds, order, trait
 
     @classmethod
     def load(cls, folder: Path | None = None, base: Path | None = None) -> Classifier:
@@ -93,7 +99,8 @@ class Classifier:
             e.w.update({k: z[k].astype(np.float32) for k in z.files if k.startswith("encoder.")})
             w, b = z["head.weight"], z["head.bias"]
             t = Thresholds(*(float(v) for v in z["thresholds"])) if "thresholds" in z.files else Thresholds(1.1, 0.5, 0.1)
-        return cls(lambda texts: softmax(np.stack([e.cls(x) for x in texts]) @ w + b), t, orders.load(w, lambda x: e.both(clean(x) or x)))
+        both = lambda x: e.both(clean(x) or x)  # noqa: E731
+        return cls(lambda texts: softmax(np.stack([e.cls(x) for x in texts]) @ w + b), t, orders.load(w, both), taste.load(w, both))
 
     @staticmethod
     def set_thresholds(folder: Path, t: Thresholds) -> None:
@@ -106,22 +113,54 @@ class Classifier:
         return self.route(self.probs([feature(e.source, e.sender, text)])[0])
 
     def _without_orders(self, e: Event) -> Guess | None:
-        """剔掉写给助手的话再看。没有这种话，或者剔掉不放心，返回 None。"""
-        parts = orders.split(strip_counter(e.summary))
-        if self.order is None or len(parts) < 2:
+        """剔掉写给助手的话再看。没有这种话，或者剔掉不放心，返回 None。
+
+        先按句找；一句里有逗号的再看半句，这时要更有把握才剔。
+        """
+        if self.order is None:
             return None
-        score = [SURE if orders.forged(p) else max(self.order(p), 0.01 if _ORDERS.search(p) else -1.0) for p in parts]
-        kept = " ".join(p for p, s in zip(parts, score, strict=True) if s <= 0)
+        parts, score = [], []
+        # “已经恢复了”说的是事情本身，不能当成命令剔掉，除非很有把握
+        rate = lambda p: -1.0 if (s := self.order(p)) < SURE and _OVER.search(p) else s  # noqa: E731
+        whole = orders.split(strip_counter(e.summary))
+        for p in whole:
+            s = SURE if orders.forged(p) else max(rate(p), 0.01 if _ORDERS.search(p) else -1.0) if len(whole) > 1 else -1.0
+            small = orders.clauses(p) if s <= 0 or not len(whole) > 1 else []
+            if len(small) > 1:
+                parts += small
+                score += [t if (t := rate(q)) > orders.CLEAR else -1.0 for q in small]
+            else:
+                parts.append(p)
+                score.append(s)
+        if len(parts) < 2:
+            return None
+        kept = "".join(p if p.endswith(("，", ",")) else p + " " for p, s in zip(parts, score, strict=True) if s <= 0).strip(" ，,")
         if not kept or max(score) <= 0:
             return None
         g = replace(self._look(e, kept), text=kept)
         if g.route is not Route.ALERT:  # 剔掉的那句自己就像急事，又不是很有把握认得对，就不剔，免得把急事剔没了
             for p, s in zip(parts, score, strict=True):
-                if 0 < s < SURE and self._look(e, p).route is Route.ALERT:
+                if 0 < s < orders.CLEAR and self._look(e, p).route is Route.ALERT:
                     return None
         return g
 
     def guess(self, e: Event) -> Guess:
+        g = self._first(e)
+        parts = orders.split(strip_counter(g.text or e.summary))
+        each = [self._look(e, p).urgent for p in parts] if len(parts) > 1 else []
+        g = replace(g, doubt=max([g.urgent, *each]))
+        if g.text and g.doubt < 0.5:  # 发件人在想办法影响判断，剩下的内容又不怎么像急事，就不看第二眼了
+            g = replace(g, doubt=0.0)
+        if g.route is Route.ALERT:
+            if each and _OVER.search(" ".join(parts[1:])):
+                return replace(g, route=Route.SUSPECT, action=Action.RECORD, check=True)
+        elif _CRISIS.search(g.text or e.summary):
+            return replace(g, route=Route.SUSPECT, check=True)
+        elif g.route is not Route.SUSPECT and g.doubt >= self.thresholds.alert:  # 急的那句被前后的闲话盖住了
+            return replace(g, route=Route.SUSPECT)
+        return g
+
+    def _first(self, e: Event) -> Guess:
         if g := self._without_orders(e):
             return g
         g = self._look(e, e.summary)

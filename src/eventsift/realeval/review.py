@@ -18,7 +18,7 @@ from . import tally
 
 SAMPLE = 200  # 没提醒的最多标这么多条，多了随机抽
 KEEP = 5000  # 内存里最多留这么多条
-_QUIET = ("window_changed", "metric")  # 切换窗口、CPU 读数这类，没提醒就不拿来问
+_QUIET = ("window_changed", "metric", "presence")  # 切换窗口、CPU 读数这类，没提醒就不拿来问
 _WEIGHT = {Action.NOTIFY: 3, Action.DIGEST: 2, Action.RECORD: 1, Action.IGNORE: 0}
 
 

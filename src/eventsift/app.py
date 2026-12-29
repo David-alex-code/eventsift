@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +33,8 @@ from .realeval import LABELS
 from .realeval.review import Review
 from .rulechat import SOURCES, describe
 from .rules import Rule, RuleEngine, default_rules
+from .taste import FILE as TASTE
+from .taste import Taste
 
 FAMILY = {"voice": "microphone", "system": "system", "screen": "system"}  # 其余都算通知
 _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml")}
@@ -111,7 +113,7 @@ class _Watched:
 
 
 class App:
-    def __init__(self, make_source: Callable[[str, App], Any], classifier: Callable[[], Classifier], rules_path: Path | None, on: list[str], demo: Any = None, labels: Path | None = LABELS):
+    def __init__(self, make_source: Callable[[str, App], Any], classifier: Callable[[], Classifier], rules_path: Path | None, on: list[str], demo: Any = None, labels: Path | None = LABELS, taste: Path | None = TASTE):
         self._make, self._load_classifier, self.demo = make_source, classifier, demo
         self._clients: list[queue.Queue[str]] = []
         self._lock = threading.Lock()
@@ -124,6 +126,9 @@ class App:
         self.flash: Callable[[], None] = lambda: None
         self.review = Review(None if demo else labels)  # 演示的不算数，不写盘
         self.live = Live(None, RuleEngine(default_rules()), None, rules_path)
+        self.live.taste = Taste(None if demo else taste)
+        self._recent: OrderedDict[str, Event] = OrderedDict()  # 界面上还看得到的，给反馈用
+        self.busy = ""  # 正在演示或全屏：提醒照弹，但不显示内容
         self.desk: Desk | None = None
         self._stops: dict[str, Callable[[], None]] = {}
         self._first = on
@@ -195,7 +200,7 @@ class App:
         q: queue.Queue[str] = queue.Queue(1000)
         rules = self.rules()
         with self._lock:  # 现状和之后的变化要接得上，中间不能漏
-            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "pair": self.pairing, "demo": bool(self.demo), "review": len(self.review) > 0}
+            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "pair": self.pairing, "demo": bool(self.demo), "review": len(self.review) > 0, "busy": self.busy}
             q.put(f"data: {json.dumps({'type': 'hello', **now}, ensure_ascii=False)}\n\n")
             self._clients.append(q)
             self.ever_seen = True
@@ -228,10 +233,22 @@ class App:
     # -- 信号 --
     def arrived(self, e: Event) -> None:
         self.send("in", id=e.id, family=family(e))
+        if e.kind == "presence" and e.source == "screen":
+            self._occupy(str(e.attrs.get("busy", "")))
+
+    def _occupy(self, busy: str) -> None:
+        if busy != self.busy:
+            self.busy = busy
+            self.send("busy", what=busy)
 
     def _outcome(self, o: Outcome) -> None:
         self.review.add(o.event, o.action, o.into)
         row = item(o.event) if o.action in (Action.NOTIFY, Action.DIGEST) else None
+        if row:
+            with self._lock:
+                self._recent[o.event.id] = o.event
+                while len(self._recent) > 300:
+                    self._recent.popitem(last=False)
         if o.into:
             with self._lock:
                 if first := next((x for x in self.alerts if x["id"] == o.into), None):
@@ -306,6 +323,8 @@ class App:
             return
         if stop := self._stops.pop(name, None):
             stop()
+            if name == "system":  # 不再知道是不是在演示了
+                self._occupy("")
         if not on:
             self._set_source(name, "off")
             return
@@ -356,6 +375,10 @@ class App:
         elif path == "/pair":  # 再加一台手机
             if self.sources["phone"]["state"] == "on":
                 self._new_code(self._phone)
+        elif path == "/taste":
+            return self.learn(str(data.get("id")), bool(data.get("alert")))
+        elif path == "/taste/undo":
+            self.live.taste.undo()
         elif path == "/undo":
             self.live.undo(now)
             self.send("rules", rules=self.rules())
@@ -381,6 +404,16 @@ class App:
         else:
             return None
         return {}
+
+    def learn(self, id: str, alert: bool) -> dict[str, Any]:
+        """以后同一个人发来的同类消息，要提醒还是不用提醒。"""
+        with self._lock:
+            e = self._recent.get(id)
+        trait = getattr(self.live.classifier, "trait", None)
+        if e is None or trait is None:
+            return {"error": "这条记不住了" if trait else "分类器还没准备好，暂时学不了"}
+        self.live.taste.vote(e, Action.NOTIFY if alert else Action.DIGEST, trait)
+        return {"who": e.sender or e.channel}
 
     def start_review(self) -> dict[str, Any]:
         m = self.live.model
@@ -546,9 +579,9 @@ def _die_together(p: subprocess.Popen) -> int | None:
     return job
 
 
-# 四个槽位只用来各记住一段固定的提示词，同一时刻仍然只发一个请求。分小块读，用户说话时才能很快停下。
+# 五个槽位只用来各记住一段固定的提示词，同一时刻仍然只发一个请求。分小块读，用户说话时才能很快停下。
 # 关掉内存里的提示词缓存：它默认会涨到 8GB，而各占一个槽位以后已经用不上
-_SERVER = ("-np", "4", "-kvu", "-b", "128", "-ub", "128", "--cache-ram", "0", "--ctx-checkpoints", "4")
+_SERVER = ("-np", "5", "-kvu", "-b", "128", "-ub", "128", "--cache-ram", "0", "--ctx-checkpoints", "4")
 
 
 class LocalModel:

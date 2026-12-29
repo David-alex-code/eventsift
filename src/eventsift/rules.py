@@ -169,7 +169,7 @@ def default_rules() -> list[Rule]:
     """
     return [
         Rule(id="source-critical", action=Action.NOTIFY, sources=("system", "calendar"), min_urgency=3),
-        Rule(id="telemetry", action=Action.RECORD, kinds=("window_changed", "metric")),
+        Rule(id="telemetry", action=Action.RECORD, kinds=("window_changed", "metric", "presence")),
         Rule(id="promo", action=Action.IGNORE, sources=("phone", "mail"), any_words=PROMO),
         Rule(
             id="filler",

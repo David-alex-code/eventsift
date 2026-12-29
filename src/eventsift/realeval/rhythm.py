@@ -28,7 +28,7 @@ ACTIONS = ("start", "pause", "resume", "stop", "status", "delete")
 FAMILIES = ("notifications", "system", "microphone")
 TITLES = {"notifications": "电脑通知", "system": "系统状态", "microphone": "麦克风"}
 SOURCES = frozenset({"im", "mail", "phone", "calendar", "voice", "screen", "system"})
-KINDS = frozenset({"message", "notification", "reminder", "transcript", "window_changed", "metric", "alert"})
+KINDS = frozenset({"message", "notification", "reminder", "transcript", "window_changed", "metric", "alert", "presence"})
 NAMES = {
     "im": "聊天", "mail": "邮件", "phone": "应用通知", "calendar": "日历", "voice": "有人说话", "screen": "切换应用", "system": "系统状态", "other": "其他",
 }  # fmt: skip

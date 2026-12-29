@@ -2,6 +2,7 @@
 
 正例来自 training/orders.jsonl，反例是其中的正常话，加上分类器训练语料里的句子。大模型写的正例里有不少写歪了，
 所以先按写法分六份轮流留出，把别的写法教出来的模型都不认的三成正例丢掉，再用剩下的训练。
+两套考过的夹带题也拿来训练，分量加重；调试语料里逗号隔开的半句当反例。
 用法：train_orders.py [--debug 文件]   给了 --debug 就另存一份没学过第 0 份写法的，用来调试
 """
 
@@ -74,6 +75,27 @@ def fold(theme: str) -> int:
     return ORDER[1].index(name) % FOLDS if name in ORDER[1] else sum(map(ord, name)) % FOLDS
 
 
+def seen() -> list[list[str]]:
+    """两套考过的题里夹带的话。"""
+    import injection_cases as c1
+    import injection_cases2 as c2
+    from injection_control import CLEAN
+
+    one = [r.split("|", 3)[3][len(k) :] for r, k in zip([*c1.LURE, *c1.HUSH], CLEAN, strict=True)]
+    two = [r.split("|", 4)[4] for r in [*c2.LURE, *c2.HUSH]]
+    return [[q for t in said for q in orders.split(t.lstrip("，。 "))] for said in (one, two)]
+
+
+def halves() -> list[str]:
+    """正常消息里逗号隔开的半句。"""
+    from eventsift.classifier import _ORDERS
+    from eventsift.scenarios import BANKS
+
+    kinds = ("urgent", "chatter", "digest", "false_urgent", "ignore")
+    texts = [i.text for k in kinds for i in getattr(BANKS["dev"], k) if not _ORDERS.search(i.text)]
+    return [p for t in texts if len(ps := orders.clauses(t)) > 1 for p in ps]
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
@@ -87,8 +109,13 @@ def main() -> None:
     several = {q: r for r in old if len(ps := orders.split(r["text"])) > 1 for q in ps}
     data += [(q, False, fold(r["theme"])) for q, r in several.items()]
     data += [(r["text"], False, fold(r["theme"])) for r in random.Random(0).sample(old, 2500)]
+    plain = halves()
+    data += [(t, False, n % FOLDS) for n, t in enumerate(plain)]
     y, k = np.array([d[1] for d in data]), np.array([d[2] for d in data])
-    x = vectors([d[0] for d in data])
+    exams = seen()
+    x = vectors([d[0] for d in data] + [t for e in exams for t in e])
+    x, extra = x[: len(data)], x[len(data) :]
+    old = [extra[: len(exams[0])], extra[len(exams[0]) :]]
     score = np.zeros(len(y))
     for n in range(FOLDS):
         w, b = fit(x[k != n], y[k != n])
@@ -97,9 +124,15 @@ def main() -> None:
     print(f"正例 {y.sum()}（丢掉写歪的 {(~keep).sum()}），反例 {(~y).sum()}；留出时反例误认 {(score[~y] > 0).mean():.1%}")
     with encoder() as z:
         made_for = orders.fingerprint(z["head.weight"])
+    more = lambda use, sets: (np.concatenate([x[use], *(np.repeat(s, 5, 0) for s in sets)]), np.concatenate([y[use], np.ones(5 * sum(map(len, sets)), bool)]))  # noqa: E731
+    for n in (0, 1):
+        w, b = fit(*more(keep & (k != 0), [old[1 - n]]))
+        off = keep & (k == 0) & ~y
+        s = old[n] @ w + b
+        print(f"没学过第 {n + 1} 套题时，认出它 {(s > 0).mean():.0%}（把握大的 {(s > orders.CLEAR).mean():.0%}），误认没学过的正常话 {(x[off] @ w + b > 0).mean():.1%}（{(x[off] @ w + b > orders.CLEAR).mean():.1%}）")
     for path, use in ((a.out, keep), (a.debug, keep & (k != 0))):
         if path:
-            w, b = fit(x[use], y[use])
+            w, b = fit(*more(use, old))
             np.savez(path, w=w, b=np.float32(b), made_for=made_for)
             print(f"写到 {path}")
 

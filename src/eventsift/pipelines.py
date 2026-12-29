@@ -24,6 +24,7 @@ from .models import Model, Reply
 from .rulechat import RuleChat
 from .rules import RuleEngine
 from .scenarios import Chat, Stream
+from . import second as look
 from .triage import SYSTEM, parse, render
 
 CHAT_SYSTEM = "你是用户的个人助理，用中文简短回答。"
@@ -65,6 +66,7 @@ class Run:
     decisions: dict[str, Decision] = field(default_factory=dict)
     calls: int = 0
     rechecks: int = 0  # 其中单独复核疑似急事的次数
+    seconds: int = 0  # 其中看第二眼的次数
     compares: int = 0  # 其中看是不是同一件事的次数
     tokens_in: int = 0
     tokens_out: int = 0
@@ -289,10 +291,10 @@ class Cascade(Sift):
 
     name = "cascade"
 
-    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 7.0, agree: float = 0.5, merge: bool = False, **kw):
-        """merge 打开后，不同来源说的同一件急事只提醒一次。"""
+    def __init__(self, model: Model, concurrency: int = 1, *, classifier: Classifier, urgent_wait: float = 7.0, agree: float = 0.5, merge: bool = False, second: bool = True, **kw):
+        """merge 打开后，不同来源说的同一件急事只提醒一次。second 打开后，大模型说不急、分类器仍有疑心的再看一眼（见 second.py）。"""
         super().__init__(model, concurrency, **kw)
-        self.classifier, self.urgent_wait, self.agree, self.merge = classifier, urgent_wait, agree, merge
+        self.classifier, self.urgent_wait, self.agree, self.merge, self.second = classifier, urgent_wait, agree, merge, second
 
     def reset(self) -> None:
         super().reset()
@@ -329,6 +331,8 @@ class Cascade(Sift):
             self.decide(e, g.action, now, "classifier", "用户规则不让提醒，不必再问大模型")
         elif g.route in (Route.ALERT, Route.SETTLED):
             self.decide(e, g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
+        elif g.check and self.second:
+            self._push(now, ("second", (e, Decision(g.action, now, "model"))))
         else:
             self._push(now, (g.route, e))
 
@@ -347,6 +351,8 @@ class Cascade(Sift):
             self.ask(now, [arg])
         elif what == "compare":
             self._compare(now, *arg)
+        elif what == "second":
+            self._second(now, *arg)
         elif what is Route.SUSPECT:
             self.enqueue(now, arg, self.urgent_wait)
         elif what is Route.SWEEP:
@@ -354,11 +360,31 @@ class Cascade(Sift):
         else:
             super().on_timer(now, item)
 
+    def _second(self, now: float, e: Event, first: Decision) -> None:
+        """first 是第一遍的结论，这一眼也说不急时照它办。"""
+        _, end, reply = self.server.submit(now, lambda: self.model.chat(look.SYSTEM, look.question(self.seen(e)), look.MAX_TOKENS))
+        o = self.out
+        o.calls += 1
+        o.seconds += 1
+        o.tokens_in += reply.tokens_in
+        o.tokens_out += reply.tokens_out
+        urgent = look.urgent(reply.text)
+        if urgent is None:
+            o.parse_failures += 1
+            urgent = self._guess[e.id].check
+        if urgent:
+            self.decide(e, Action.NOTIFY, end, "model", "细看后认为急")
+        else:
+            self.decide(e, first.action, end, first.by, first.reason)
+
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
         g = self._guess[e.id]
         can_notify = self.engine.limit(e, Action.NOTIFY)[0] is Action.NOTIFY
         if action is Action.NOTIFY and not alone and g.urgent < self.agree and can_notify:
             self._push(at, ("recheck", e))
+        elif self.second and action is not Action.NOTIFY and g.doubt >= look.DOUBT and can_notify:
+            keep = action if g.action is Action.DIGEST or alone else Action.RECORD
+            self._push(at, ("second", (e, Decision(keep, at, "model"))))
         elif action is Action.DIGEST and not alone and g.action is not Action.DIGEST:
             # 一次看多条时，大模型容易把闲聊也列进汇总。分类器也觉得不像正事的就只记录
             self.decide(e, Action.RECORD, at, "classifier", "不像正事，不进汇总")

@@ -49,7 +49,7 @@ models/
 自己启动 llama.cpp 时，建议加上和自动启动相同的参数，对话才能最快打断后台：
 
 ```
-llama-server -m Qwen3.5-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8091 -c 8192 -ngl 99 --reasoning off -np 4 -kvu -b 128 -ub 128 --cache-ram 0 --ctx-checkpoints 4
+llama-server -m Qwen3.5-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8091 -c 8192 -ngl 99 --reasoning off -np 5 -kvu -b 128 -ub 128 --cache-ram 0 --ctx-checkpoints 4
 ```
 
 自动启动的条件：`--base-url` 指向本机、那里没有服务在运行，并且上面两个文件都在。关闭界面时一起退出。它大约占 3GB 显存。

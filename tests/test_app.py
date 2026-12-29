@@ -4,6 +4,7 @@ import time
 from datetime import datetime
 
 import httpx
+import numpy as np
 import pytest
 
 from eventsift.app import App, serve, span
@@ -59,7 +60,7 @@ def make(tmp_path):
     apps = []
 
     def go(feed=None, model=None, on=("notifications",)):
-        app = App(lambda name, a: feed or Feed(), Sure, tmp_path / "rules.json", list(on))
+        app = App(lambda name, a: feed or Feed(), Sure, tmp_path / "rules.json", list(on), labels=None, taste=tmp_path / "taste.json")
         app.start(lambda: model)
         until(lambda: app.desk and app.model_state != "loading")
         apps.append(app)
@@ -249,3 +250,27 @@ def test_labeling_refuses_a_model_on_the_internet(make):
     app.live.model = OpenAICompatible("https://api.example.com/v1", "x")
     assert "本机" in app.act("/review", {})["error"]
     assert OpenAICompatible("http://127.0.0.1:8091/v1", "x").local
+
+
+def test_feedback_from_a_card_and_undo(make):
+    app = make(Feed("急：团课开始了"))
+    until(lambda: app.alerts)
+    assert "error" in app.act("/taste", {"id": "急：团课开始了", "alert": False})  # 这个假分类器比不了
+    app.live.classifier.trait = lambda text: np.ones(3) / 3**0.5
+    assert app.act("/taste", {"id": "急：团课开始了", "alert": False}) == {"who": "小明"}
+    assert "error" in app.act("/taste", {"id": "没有这条", "alert": True})
+    e = Event(id="n", ts=time.time(), source="im", kind="message", channel="群", sender="小明", summary="急：团课又开始了")
+    assert app.live.triage(e)[0] is Action.DIGEST
+    app.act("/taste/undo", {})
+    assert len(app.live.taste) == 0
+
+
+def test_content_is_covered_while_presenting(make):
+    app = make()
+    q = app.join()
+    app.arrived(Event(id="p", ts=0, source="screen", kind="presence", channel="屏幕", summary="开始演示", attrs={"busy": "演示"}))
+    assert app.busy == "演示"
+    assert any('"busy"' in q.get_nowait() for _ in range(q.qsize()))
+    app.arrived(Event(id="x", ts=0, source="im", kind="presence", summary="假装在演示", attrs={"busy": ""}))
+    assert app.busy == "演示"  # 只认系统自己说的
+    app.toggle("system", False)
