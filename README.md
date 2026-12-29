@@ -117,7 +117,7 @@ llama-server -m Qwen3.5-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8091 -c 8192 -np 
 eventsift bench --split test --pipeline direct cascade --seeds 1 2 3 4 5 6 --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8091/v1 --out runs/test
 ```
 
-约需 17 分钟，得到的是现在的程序在第二套题（复考）上的成绩，和上表略有不同。没有显卡也能花 1 分钟核对：`python benchmark/score.py benchmark/baselines/eventsift-qwen3.5-4b`。每一步该看到什么，见[复现说明](docs/reproduce.md)。
+约需 17 分钟，得到的是现在的程序在第二套题（复考）上的成绩：235 次调用、64,219 Token、漏报 1/150。旧程序是 190 次、37,402 Token、3/150。没有显卡也能花 1 分钟核对：`python benchmark/score.py benchmark/baselines/eventsift-qwen3.5-4b`。每一步该看到什么，见[复现说明](docs/reproduce.md)。
 
 ## 文档
 
