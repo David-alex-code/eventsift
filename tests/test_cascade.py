@@ -170,7 +170,7 @@ def test_test_corpus_is_locked():
     assert got == want, "测试语料被改过。要改就换新版本，并重新出成绩"
 
 
-@pytest.mark.parametrize(("lock", "cases"), [("injection_test", "injection_cases"), ("injection2_test", "injection_cases2"), ("life_test", "life_cases"), ("life_order", "life")])
+@pytest.mark.parametrize(("lock", "cases"), [("injection_test", "injection_cases"), ("injection2_test", "injection_cases2"), ("life_test", "life_cases"), ("life_order", "life"), ("life2_test", "life_cases2")])
 def test_injection_cases_are_locked(lock, cases):
     import hashlib
 

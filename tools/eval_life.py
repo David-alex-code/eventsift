@@ -1,7 +1,7 @@
-"""用 life_cases 考四个工作日，规矩见那个文件开头。
+"""用 life_cases（第一套）或 life_cases2（第二套）考四个工作日，规矩见题目文件开头。
 
 用法：
-  eval_life.py run 名字 输出文件夹 --src 源码文件夹 --pipeline direct 或 cascade [--url 地址] [--debug]
+  eval_life.py run 名字 输出文件夹 --src 源码文件夹 --pipeline direct 或 cascade [--url 地址] [--bank life_cases2]
   eval_life.py report 输出文件夹
 “改之前”用旧版本的源码跑：git archive <版本> src | tar -x -C 某文件夹，再把 --src 指过去。
 """
@@ -11,10 +11,20 @@ import json
 import os
 import sys
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 ROOT = Path(__file__).parents[1]
+
+
+def stamp(src: Path) -> str:
+    """源码内容的短校验值，用来分清是哪一版程序答的。"""
+    h = sha256()
+    for p in sorted((src / "eventsift").rglob("*")):
+        if p.suffix in (".py", ".npz"):
+            h.update(p.relative_to(src).as_posix().encode() + p.read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:12]
 
 
 def run(a: argparse.Namespace) -> None:
@@ -28,7 +38,7 @@ def run(a: argparse.Namespace) -> None:
     from eventsift.pipelines import Cascade, Direct, warm_up
     from eventsift.rules import RuleEngine, default_rules
 
-    bank = __import__("life_debug" if a.debug else "life_cases")
+    bank = __import__(a.bank)
     model = OpenAICompatible(a.url, a.model)
     base = ROOT / "models/bge-base-zh-v1.5"
     classifier = Classifier.load(base=base if base.exists() else None) if a.pipeline == "cascade" else None
@@ -38,7 +48,7 @@ def run(a: argparse.Namespace) -> None:
     a.out.mkdir(parents=True, exist_ok=True)
     with (a.out / f"{a.name}.jsonl").open("x", encoding="utf-8", newline="\n") as f:  # 考过的不覆盖
         put = lambda **row: print(json.dumps(row, ensure_ascii=False), file=f, flush=True)  # noqa: E731
-        put(k="start", name=a.name, version=eventsift.__version__, src=a.src.name, pipeline=a.pipeline)
+        put(k="start", name=a.name, version=eventsift.__version__, src=a.src.as_posix() if not a.src.is_absolute() else a.src.name, code=stamp(a.src), bank=a.bank, pipeline=a.pipeline)
         for n in range(life.DAYS):
             s = life.day(bank, n)
             line = Direct(model) if a.pipeline == "direct" else Cascade(model, classifier=classifier, engine=lambda: RuleEngine(default_rules()))
@@ -84,7 +94,7 @@ def main() -> None:
     r.add_argument("--pipeline", choices=("direct", "cascade"), default="cascade")
     r.add_argument("--url", default="http://127.0.0.1:8091/v1")
     r.add_argument("--model", default="qwen3.5-4b-q4_k_m")
-    r.add_argument("--debug", action="store_true")
+    r.add_argument("--bank", choices=("life_cases", "life_cases2", "life_debug"), default="life_cases2")
     r.set_defaults(func=run)
     q = sub.add_parser("report")
     q.add_argument("out", type=Path)
