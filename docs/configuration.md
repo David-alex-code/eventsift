@@ -77,3 +77,5 @@ python tools/finetune.py models/eventsift-classifier --base models/bge-base-zh-v
 ```
 
 先把 [bge-base-zh-v1.5](https://modelscope.cn/models/BAAI/bge-base-zh-v1.5) 下载到 `models/bge-base-zh-v1.5`。CPU 上约 20 分钟。线程数和 PyTorch 版本不同，结果会有细微差别。换语料或底座后，用 `tools/tune.py` 在调试语料上重新选阈值。
+
+认“写给助手的话”那一层是配着分类器训练的。换了分类器要再跑一次 `python tools/train_orders.py`，否则这一步会自动关掉。
