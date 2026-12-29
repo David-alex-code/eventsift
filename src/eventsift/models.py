@@ -14,6 +14,10 @@ from typing import Protocol
 
 import httpx
 
+from .triage import SHAPE
+from .triage import SYSTEM as TRIAGE
+from .triage import parse
+
 
 @dataclass(frozen=True)
 class Reply:
@@ -82,11 +86,16 @@ class OpenAICompatible:
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
 
+    @property
+    def local(self) -> bool:
+        """服务是不是在这台电脑上。"""
+        return self._http.base_url.host in ("127.0.0.1", "localhost", "::1")
+
     def tune(self) -> None:
-        """对方是 llama.cpp 时用上它的两个本事，别的服务不受影响。
+        """对方是 llama.cpp 时用上它的三个本事，别的服务不受影响。
 
         槽位够多时，每段固定提示词各占一个槽位，来回切换也不用重读；读提示词时每读一块报一次进度，
-        这样断开能马上被发现，否则要等整段读完。
+        这样断开能马上被发现，否则要等整段读完。小模型把判断结果的括号写错时，限定格式再问一次；一开始就限定会改变模型的判断，所以不那样做。
         """
 
         async def look() -> list:
@@ -117,6 +126,14 @@ class OpenAICompatible:
             raise Interrupted from None
 
     async def _chat(self, system: str, user: str, max_tokens: int, on_text: Callable[[str], None] | None) -> Reply:
+        a = await self._once(system, user, max_tokens, on_text)
+        if not self._llama or system != TRIAGE or parse(a.text, 0) is not None:
+            return a
+        shape = {"response_format": {"type": "json_schema", "json_schema": {"name": "triage", "schema": SHAPE}}}
+        b = await self._once(system, user, max_tokens, on_text, shape)
+        return Reply(b.text, a.tokens_in + b.tokens_in, a.tokens_out + b.tokens_out, a.first_token_s, a.total_s + b.total_s, a.tokens_estimated or b.tokens_estimated)
+
+    async def _once(self, system: str, user: str, max_tokens: int, on_text: Callable[[str], None] | None, shape: dict | None = None) -> Reply:
         body = {
             "model": self.name,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -125,6 +142,7 @@ class OpenAICompatible:
             "stream": True,
             "stream_options": {"include_usage": True},
             **self._hints(system),
+            **(shape or {}),
             **self._extra,
         }
         parts: list[str] = []

@@ -270,6 +270,29 @@ function face(r, act) {
   b.onclick = () => { post("/" + act, { id: r.id }); hush(); }; box.append(b); return box;
 }
 
+// ---- 大模型回话里的 Markdown：只认最常见的几样，一律当文字放进去，不解析网页代码，也不给链接 ----
+function prose(text) {
+  const box = el("div", "prose"); let list = null, code = null;
+  const inline = (at, s) => {
+    for (const part of s.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+      if (/^\*\*[^*]+\*\*$/.test(part)) at.append(el("strong", "", part.slice(2, -2))); else if (/^`[^`]+`$/.test(part)) at.append(el("code", "", part.slice(1, -1))); else if (part) at.append(part);
+    }
+    return at;
+  };
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) { code = code ? null : box.appendChild(el("pre")); list = null; continue; }
+    if (code) { code.append(line + "\n"); continue; }
+    const item = line.match(/^\s*(?:([-*•])|(\d+)[.、)])\s+(.*)/), head = line.match(/^#{1,6}\s+(.*)/);
+    if (item) {
+      const kind = item[1] ? "UL" : "OL"; if (list?.tagName !== kind) { list = box.appendChild(el(kind)); if (item[2]) list.start = +item[2]; }
+      list.append(inline(el("li"), item[3])); continue;
+    }
+    if (!line.trim()) continue;  // 有编号的列表中间常空一行，别拆成两个
+    list = null; box.append(inline(el("p", head ? "head" : ""), head ? head[1] : line));
+  }
+  return box;
+}
+
 // ---- 回话 ----
 let timer = 0;
 function hush() {
@@ -314,12 +337,91 @@ form.onsubmit = async e => {
   if (a.kind === "error" || a.kind === "unclear") { note(el("p", "", a.text)); words.select(); return; }  // 原话留着，方便改
   words.value = ""; typed();
   const r = rules.find(r => r.id === a.new);
-  if (me.line) { if (me.line.isConnected) { me.line.textContent = a.text; linger(20000); } }  // 看到一半关掉的，不再弹出来
+  if (me.line) { if (me.line.isConnected) { me.line.replaceChildren(...prose(a.text).childNodes); linger(20000); } }  // 看到一半关掉的，不再弹出来
   else if (r) note([face(r, "undo"), ...effect(a)], 12000);
-  else if (a.kind === "chat" || a.kind === "list" && !rules.length) note(el("p", "", a.text), 20000);
+  else if (a.kind === "chat") note(prose(a.text), 20000);
+  else if (a.kind === "list" && !rules.length) note(el("p", "", a.text), 20000);
   else for (const [i, x] of [...$("#rules").children].entries()) move(x, [{ transform: "none" }, { transform: "translateY(-7px)" }, { transform: "none" }], { duration: 420, easing: "ease-in-out" }, { delay: i * 60 });
 };
 addEventListener("keydown", e => { if (e.key === "Escape") hush(); });
+
+// ---- 标注：看不到程序当时怎么判断的，免得顺着它选 ----
+const review = (() => {
+  const box = $("#review"), deck = $(".deck", box), rest = $("#review-rest"), WANT = [["notify", "bell", "马上提醒"], ["digest", "tray", "晚点看"], ["none", "close", "不用告诉"]];
+  const LOST = [["im", "chat", "聊天"], ["mail", "mail", "邮件"], ["phone", "bell", "应用通知"], ["calendar", "day", "日历"]];
+  let items = [], done = 0, page = [], picks = new Map(), at = 0, stage = "", never = {}, turning = false;
+  const cards = () => [...deck.querySelectorAll(".ask")];
+
+  function legend() { const x = el("div", "legend"); WANT.forEach(([, pic, name], i) => { const s = el("span"); s.append(el("kbd", "", i + 1), icon(pic), name); x.append(s); }); return x; }
+  function card(it) {
+    const x = el("div", "ask"), body = el("div"), who = el("div", "who"), pick = el("div", "pick"); x.dataset.id = it.id;
+    who.append(el("span", "", it.where && it.source === "im" ? `${it.who} · ${it.where}` : it.who), el("time", "", clock(it.ts))); $("time", who).dataset.ts = it.ts;
+    body.append(who, el("div", "what", it.text)); pick.setAttribute("role", "radiogroup");
+    for (const [want, pic, name] of WANT) {
+      const b = el("button"); b.append(icon(pic)); b.dataset.want = want; b.ariaLabel = name; b.title = name; b.setAttribute("role", "radio"); b.ariaChecked = "false";
+      b.onclick = () => { at = page.indexOf(it); choose(want); }; pick.append(b);
+    }
+    x.append(body, pick); return x;
+  }
+  function focus(i) { at = i; cards().forEach((x, k) => x.classList.toggle("at", k === i)); cards()[i]?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  function choose(want) {
+    if (stage !== "ask" || turning || !page[at]) return;
+    picks.set(page[at].id, want); const x = cards()[at];
+    for (const b of x.querySelectorAll(".pick button")) b.ariaChecked = String(b.dataset.want === want);
+    move($(`[data-want=${want}]`, x), [{ transform: "scale(.8)" }, { transform: "none" }], LIVELY);
+    const next = page.findIndex(p => !picks.has(p.id)); focus(next < 0 ? at : next); button();
+  }
+  function button() { rest.textContent = stage !== "ask" ? stage === "lost" ? "没有了" : "完成" : page.every(p => picks.has(p.id)) ? "下一页" : picks.size ? "其余不用告诉" : "都不用告诉"; if (stage === "lost" && Object.keys(never).length) rest.textContent = "好了"; }
+  function progress() { $(".track i", box).style.transform = `scaleX(${items.length ? done / items.length : 1})`; $(".top b", box).textContent = done < items.length ? items.length - done : ""; }
+  function swap(...next) {
+    deck.replaceChildren(...next); deck.scrollTop = 0;
+    [...deck.children].forEach((x, i) => move(x, [{ transform: "translateX(46px)", opacity: 0 }, { transform: "none", opacity: 1 }], SOFT, { delay: i * 26 }));
+  }
+  function turn() {
+    page = items.slice(done, done + 6); picks = new Map(); progress();
+    if (!page.length) { lost(); return; }
+    stage = "ask"; swap(legend(), ...page.map(card)); focus(0); button();
+  }
+  function lost() {  // 只记来源和条数，没有能打字的地方
+    stage = "lost"; never = {}; const x = el("div", "lost"), g = el("div"); x.append(el("h2", "", "有没有该提醒、却没出现过的？"), g);
+    for (const [name, pic, title] of LOST) {
+      const b = el("button"), n = el("b"); b.append(icon(pic), n); b.ariaLabel = title; b.title = title; g.append(b);
+      b.onclick = () => { never[name] = (never[name] || 0) + 1; n.textContent = never[name]; move(n, [{ transform: "scale(.5)" }, { transform: "none" }], LIVELY); button(); };
+      b.oncontextmenu = e => { e.preventDefault(); if (never[name] > 1) never[name]--; else delete never[name]; n.textContent = never[name] || ""; button(); };
+    }
+    swap(x); button();
+  }
+  async function result() {
+    const r = await post("/review/finish", { never }); stage = "score";
+    const x = el("div", "score"), g = el("div"); x.append(el("h2", "", "这次的提醒"), g);
+    for (const [n, name, hot] of [[r.right, "提醒对了"], [r.wrong, "多打扰"], [r.missed, "漏掉", r.missed]]) { const c = el("div"); c.append(el("strong", hot ? "hot" : "", String(n)), el("small", "", name)); g.append(c); }
+    swap(x); button();
+  }
+  async function next() {
+    if (turning) return; turning = true;
+    try {
+      if (stage === "ask") {
+        const wants = Object.fromEntries(page.map(p => [p.id, picks.get(p.id) || "none"]));
+        await post("/review/answer", { wants }); done += page.length; turn();
+      } else if (stage === "lost") await result(); else close();
+    } catch { note(el("p", "", "没有存上，再点一次")); } finally { turning = false; }
+  }
+  async function open() {
+    const got = await post("/review"); if (got.error) { note(el("p", "", got.error)); return; }
+    hush(); items = got.items; done = 0; box.inert = false; box.classList.add("on"); for (const x of document.querySelectorAll("header, .bar, main, footer")) x.inert = true;
+    turn(); rest.focus({ preventScroll: true });
+  }
+  function close() { stage = ""; box.inert = true; box.classList.remove("on"); for (const x of document.querySelectorAll("header, .bar, main, footer")) x.inert = false; items = []; page = []; setTimeout(() => { if (!stage) deck.replaceChildren(); }, 250); }
+  rest.onclick = next; $("#review-close").onclick = close; $("#review-open").onclick = open;
+  addEventListener("keydown", e => {
+    if (!stage || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if (e.key === "Escape") close();
+    else if (/^[123]$/.test(e.key)) choose(WANT[e.key - 1][0]);
+    else if (/^Arrow(Up|Down)$/.test(e.key) && stage === "ask") { e.preventDefault(); focus(Math.max(0, Math.min(page.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))); }
+    else if (e.key === "Enter" && document.activeElement?.tagName !== "BUTTON") next();
+  });
+  return { ready: () => $("#review-open").classList.add("on") };
+})();
 
 // ---- 提示音：两个柔和的音，不用音频文件 ----
 let audio;
@@ -335,7 +437,7 @@ const on = {
   hello(m) {
     flow.clear(); for (const n in lists) lists[n].replaceChildren(...m[n].map(x => row(n, x)));
     for (const n in m.sources) source(n, m.sources[n]);
-    setRules(m.rules); on.model({ state: m.model }); count(); on.pair({ card: m.pair });
+    if (m.review) review.ready(); setRules(m.rules); on.model({ state: m.model }); count(); on.pair({ card: m.pair });
   },
   in(m) { flow.drop(m.id, m.family); },
   out(m) {
@@ -352,7 +454,7 @@ const on = {
       flow.decide(m.id, "merge", () => put(20), box && box.y < innerHeight - 190 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null);
       return;
     }
-    if (name === "alerts") chime();
+    review.ready(); if (name === "alerts") chime();
     flow.decide(m.id, m.action, dot => { if (name) add(name, m.item, dot); });
   },
   source(m) { source(m.name, m); if (m.name === "phone" && m.state === "off" && $(".phones")) hush(); },
@@ -370,8 +472,8 @@ const on = {
   level(m) { const r = $("#src-microphone .ring"); r.style.transition = "transform .12s linear"; r.style.transform = `scale(${Math.min(1, .25 + Math.sqrt(m.value))})`; },
   say(m) {
     if (live?.turn !== m.turn) return;
-    if (!live.line) { note(live.line = el("p", "", m.text), 0); return; }
-    const n = live.line.parentNode, was = n.offsetHeight; live.line.textContent = m.text;
+    if (!live.line) { note(live.line = prose(m.text), 0); return; }
+    const n = live.line.parentNode, was = n.offsetHeight; live.line.replaceChildren(...prose(m.text).childNodes);
     const more = n.offsetHeight - was; if (more) move(n, [{ transform: `translateY(${more}px)` }, { transform: "none" }], QUICK, { composite: "add" });  // 多出一行时平滑长高
   },
   trouble(m) { note(el("p", "", m.text), 15000); },

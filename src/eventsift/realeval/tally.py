@@ -1,6 +1,6 @@
 """人工标注的结果：每条信号只存时间、来源、类别、程序的结论和用户的答案，不存原文。
 
-原文只留在内存，关掉程序就没了，这里不接触原文。显示的部分还没做，方案见 docs/labeling-plan.md。
+原文只留在内存，关掉程序就没了，这里不接触原文。原文在 review.py 里经过，方案见 docs/labeling-plan.md。
 """
 
 from __future__ import annotations
@@ -30,6 +30,11 @@ def verdict(e: Event, action: Action, want: str) -> dict[str, Any]:
 def never_came(source: str, now: float) -> dict[str, Any]:
     """程序根本没收到、但该提醒的，只记来源，不让用户填文字。"""
     return {"t": round(now, 1), "source": known(source, SOURCES), "never_came": True}
+
+
+def not_labeled(now: float, count: int) -> dict[str, Any]:
+    """收到了、但没标的，只记有几条。"""
+    return {"t": round(now, 1), "not_labeled": int(count)}
 
 
 def save(path: Path, rows: Iterable[dict[str, Any]]) -> None:
@@ -75,6 +80,7 @@ class Tally:
     missed: int  # 其中没提醒的
     lost_digest: int  # 该汇总却没汇总也没提醒的
     never_came: int  # 该提醒、但程序根本没收到的
+    not_labeled: int = 0  # 收到了、但没标的
 
 
 def tally(rows: Iterable[dict[str, Any]]) -> Tally:
@@ -85,14 +91,18 @@ def tally(rows: Iterable[dict[str, Any]]) -> Tally:
         if r.get("never_came"):
             c["never_came"] += 1
             continue
+        if n := r.get("not_labeled"):
+            c["not_labeled"] += n
+            continue
         told, want = r["action"] == Action.NOTIFY, r["want"]
+        popped = told and not r.get("merged")  # 收进先前卡片里的，看得到，但没有再打扰一次
         c["signals"] += 1
-        c["alerts"] += told
-        c["wrong_alerts"] += told and want != "notify"
+        c["alerts"] += popped
+        c["wrong_alerts"] += popped and want != "notify"
         c["wanted"] += want == "notify"
         c["missed"] += want == "notify" and not told
         c["lost_digest"] += want == "digest" and r["action"] not in (Action.NOTIFY, Action.DIGEST)
-    return Tally(days=len(days), **{k: c[k] for k in ("signals", "alerts", "wrong_alerts", "wanted", "missed", "lost_digest", "never_came")})
+    return Tally(days=len(days), **{k: c[k] for k in ("signals", "alerts", "wrong_alerts", "wanted", "missed", "lost_digest", "never_came", "not_labeled")})
 
 
 def describe(t: Tally) -> str:
@@ -109,5 +119,6 @@ def describe(t: Tally) -> str:
             f"不该来的提醒：{rate(t.wrong_alerts, t.alerts)}，平均每天 {t.wrong_alerts / max(1, t.days):.1f} 条",
             f"该汇总却漏掉：{t.lost_digest} 条",
             f"程序根本没收到：{t.never_came} 条",
+            f"收到了、没标的：{t.not_labeled} 条",
         ]
     )

@@ -45,7 +45,7 @@ class Live:
         while True:
             try:
                 said = parse(self.judge([e]).text, 1)
-                return self.settle(e, said[0] if said else Action.DIGEST)
+                return self.settle(e, said[0] if said else Action.NOTIFY if got.route is Route.SUSPECT else got.action)
             except Interrupted:  # 用户说话了，等他说完再问一遍
                 self.floor.quiet()
 

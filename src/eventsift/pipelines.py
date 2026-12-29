@@ -138,13 +138,16 @@ class _Base:
         o.max_queue_wait = max(o.max_queue_wait, start - now)
         actions = parse(reply.text, len(events))
         if actions is None:
-            # 看不懂模型的回答时放进汇总：不打扰，也不丢
             o.parse_failures += 1
             for e in events:
-                self.decide(e, Action.DIGEST, end, "fallback", "模型输出无法解析")
+                self.decide(e, self.unreadable(e), end, "fallback", "模型输出无法解析")
             return
         for e, action in zip(events, actions, strict=True):
             self.settle(end, e, action, alone=len(events) == 1)
+
+    def unreadable(self, e: Event) -> Action:
+        """看不懂模型的回答时放进汇总：不打扰，也不丢。"""
+        return Action.DIGEST
 
     def settle(self, at: float, e: Event, action: Action, alone: bool) -> None:
         """模型给出了一条结论。子类可以在这里决定要不要再问一遍。"""
@@ -324,6 +327,11 @@ class Cascade(Sift):
             self.decide(e, g.action, now, "classifier", f"急事概率 {g.urgent:.3f}")
         else:
             self._push(now, (g.route, e))
+
+    def unreadable(self, e: Event) -> Action:
+        """疑似急事直接提醒，其他听分类器的。和 desk.py 一致。"""
+        g = self._guess[e.id]
+        return Action.NOTIFY if g.route is Route.SUSPECT else g.action
 
     def on_timer(self, now: float, item: object) -> None:
         what, arg = item

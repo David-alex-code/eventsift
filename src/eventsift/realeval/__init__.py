@@ -9,6 +9,23 @@ import argparse
 from pathlib import Path
 
 HOME = Path.home() / ".eventsift"
+LABELS = HOME / "labels.jsonl"
+
+
+def labels(a: argparse.Namespace) -> None:
+    from . import tally
+
+    if not a.file.exists():
+        print("还没有标注过。打开桌面界面，点“提醒”左边的图标开始。")
+        return
+    if a.action == "delete":
+        a.file.unlink()
+        print("已删除全部标注记录。")
+        return
+    rows = tally.load(a.file)
+    versions = sorted({r.get("v", "") for r in rows})
+    for v in versions:  # 改过程序以后的数据不能和之前的混在一起算
+        print(f"eventsift {v}\n{tally.describe(tally.tally(r for r in rows if r.get('v', '') == v))}\n")
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
@@ -22,6 +39,11 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--minutes", type=float, help="暂停多少分钟后自动继续，不给就一直暂停")
     r.add_argument("--dir", type=Path, default=HOME / "rhythm", help="记录放在哪个文件夹")
     r.set_defaults(func=rhythm)
+
+    n = sub.add_parser("labels", help="看事后标注的汇总")
+    n.add_argument("action", nargs="?", choices=["status", "delete"], default="status", help="看汇总，或者全部删掉")
+    n.add_argument("--file", type=Path, default=LABELS, help="标注记录在哪个文件")
+    n.set_defaults(func=labels)
 
     o = sub.add_parser("outside", help="检查和导入别人出的题")
     o.add_argument("action", choices=["check", "import", "status", "lock"], help="只检查、导入、看数量、锁定")

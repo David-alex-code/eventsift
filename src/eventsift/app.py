@@ -29,6 +29,8 @@ from .embed import models
 from .events import Action, Event
 from .live import Live
 from .models import Interrupted, OpenAICompatible, Reply
+from .realeval import LABELS
+from .realeval.review import Review
 from .rulechat import SOURCES, describe
 from .rules import Rule, RuleEngine, default_rules
 
@@ -42,8 +44,7 @@ def family(e: Event) -> str:
     return FAMILY.get(e.source, "notifications")
 
 
-def item(o: Outcome) -> dict[str, Any]:
-    e = o.event
+def item(e: Event) -> dict[str, Any]:
     return {"id": e.id, "source": e.source, "who": e.sender or e.channel, "where": e.channel if e.channel != e.sender else "", "text": e.summary, "ts": e.ts}
 
 
@@ -87,6 +88,10 @@ class _Watched:
     simulated = False
 
     @property
+    def local(self) -> bool:
+        return getattr(self.model, "local", True)
+
+    @property
     def interactive(self) -> bool:
         return getattr(self.model, "interactive", False)
 
@@ -106,7 +111,7 @@ class _Watched:
 
 
 class App:
-    def __init__(self, make_source: Callable[[str, App], Any], classifier: Callable[[], Classifier], rules_path: Path | None, on: list[str], demo: Any = None):
+    def __init__(self, make_source: Callable[[str, App], Any], classifier: Callable[[], Classifier], rules_path: Path | None, on: list[str], demo: Any = None, labels: Path | None = LABELS):
         self._make, self._load_classifier, self.demo = make_source, classifier, demo
         self._clients: list[queue.Queue[str]] = []
         self._lock = threading.Lock()
@@ -117,6 +122,7 @@ class App:
         self._phone: Any = None
         self.model_state = "loading"
         self.flash: Callable[[], None] = lambda: None
+        self.review = Review(None if demo else labels)  # 演示的不算数，不写盘
         self.live = Live(None, RuleEngine(default_rules()), None, rules_path)
         self.desk: Desk | None = None
         self._stops: dict[str, Callable[[], None]] = {}
@@ -168,6 +174,7 @@ class App:
     def close(self) -> None:
         if self.desk:
             self.desk.close()
+        self.review.close()
 
     # -- 发给界面 --
     def send(self, kind: str, **data: Any) -> None:
@@ -188,7 +195,7 @@ class App:
         q: queue.Queue[str] = queue.Queue(1000)
         rules = self.rules()
         with self._lock:  # 现状和之后的变化要接得上，中间不能漏
-            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "pair": self.pairing, "demo": bool(self.demo)}
+            now = {"alerts": list(self.alerts), "digest": list(self.digest), "sources": self.sources, "model": self.model_state, "rules": rules, "pair": self.pairing, "demo": bool(self.demo), "review": len(self.review) > 0}
             q.put(f"data: {json.dumps({'type': 'hello', **now}, ensure_ascii=False)}\n\n")
             self._clients.append(q)
             self.ever_seen = True
@@ -223,7 +230,8 @@ class App:
         self.send("in", id=e.id, family=family(e))
 
     def _outcome(self, o: Outcome) -> None:
-        row = item(o) if o.action in (Action.NOTIFY, Action.DIGEST) else None
+        self.review.add(o.event, o.action, o.into)
+        row = item(o.event) if o.action in (Action.NOTIFY, Action.DIGEST) else None
         if o.into:
             with self._lock:
                 if first := next((x for x in self.alerts if x["id"] == o.into), None):
@@ -361,9 +369,24 @@ class App:
                     if data.get("list") == name:
                         old = getattr(self, name)
                         setattr(self, name, deque((x for x in old if ids is not None and x["id"] not in ids), old.maxlen))
+        elif path == "/review":
+            return self.start_review()
+        elif path == "/review/answer":
+            wants = data.get("wants")
+            self.review.answer({str(k): str(v) for k, v in wants.items()} if isinstance(wants, dict) else {})
+        elif path == "/review/finish":
+            never = data.get("never")
+            t = self.review.finish({str(k): v for k, v in never.items() if isinstance(v, int)} if isinstance(never, dict) else {})
+            return {"right": t.alerts - t.wrong_alerts, "wrong": t.wrong_alerts, "missed": t.missed}
         else:
             return None
         return {}
+
+    def start_review(self) -> dict[str, Any]:
+        m = self.live.model
+        if m is not None and not getattr(m, "local", True):
+            return {"error": "现在连着网上的模型，标注只能配本机模型用"}
+        return {"items": [item(e) for e in self.review.start()]}
 
 
 class _Tapped:

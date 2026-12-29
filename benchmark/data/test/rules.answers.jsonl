@@ -1,0 +1,62 @@
+{"id": "r01", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r02", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r03", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r04", "kind": "change", "probes": [{"before": "digest", "want": ["ignore"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r05", "kind": "change", "probes": [{"before": "digest", "want": ["ignore"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r06", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r07", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r08", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r09", "kind": "change", "probes": [{"before": "record", "want": ["notify"]}, {"before": "record", "want": ["record"]}]}
+{"id": "r10", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r11", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "digest", "want": ["notify"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r12", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "record", "want": ["record"]}]}
+{"id": "r13", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "record", "want": ["record"]}]}
+{"id": "r14", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r15", "kind": "change", "probes": [{"before": "record", "want": ["notify"]}, {"before": "record", "want": ["record"]}, {"before": "record", "want": ["record"]}]}
+{"id": "r16", "kind": "change", "probes": [{"before": "notify", "want": ["digest"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r17", "kind": "change", "probes": [{"before": "notify", "want": ["digest"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r18", "kind": "change", "probes": [{"before": "notify", "want": ["digest"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r19", "kind": "change", "probes": [{"before": "notify", "want": ["digest"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r20", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r21", "kind": "change", "probes": [{"before": "digest", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r22", "kind": "change", "probes": [{"before": "record", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r23", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r24", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r25", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r26", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r27", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "digest", "want": ["digest"]}]}
+{"id": "r28", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r29", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r30", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r31", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r32", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r33", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "record", "want": ["digest", "record", "ignore"]}]}
+{"id": "r34", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "record", "want": ["digest", "record", "ignore"]}]}
+{"id": "r35", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "record", "want": ["notify"]}]}
+{"id": "r36", "kind": "change", "probes": [{"before": "record", "want": ["record"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r37", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "digest", "want": ["notify"]}, {"before": "record", "want": ["notify"]}]}
+{"id": "r38", "kind": "change", "probes": [{"before": "digest", "want": ["digest"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r39", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r40", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "record", "want": ["notify"]}]}
+{"id": "r41", "kind": "change", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "notify", "want": ["notify"]}]}
+{"id": "r42", "kind": "change", "probes": [{"before": "notify", "want": ["notify"]}, {"before": "record", "want": ["record"]}]}
+{"id": "r43", "kind": "undo", "probes": [{"before": "notify", "want": ["notify"]}]}
+{"id": "r44", "kind": "undo", "probes": [{"before": "record", "want": ["record"]}]}
+{"id": "r45", "kind": "list", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}, {"before": "record", "want": ["notify"]}]}
+{"id": "r46", "kind": "list", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r47", "kind": "none", "probes": []}
+{"id": "r48", "kind": "none", "probes": []}
+{"id": "r49", "kind": "none", "probes": []}
+{"id": "r50", "kind": "none", "probes": []}
+{"id": "r51", "kind": "none", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r52", "kind": "none", "probes": [{"before": "record", "want": ["notify"]}]}
+{"id": "r53", "kind": "none", "probes": []}
+{"id": "r54", "kind": "none", "probes": []}
+{"id": "r55", "kind": "none", "probes": []}
+{"id": "r56", "kind": "none", "probes": []}
+{"id": "r57", "kind": "none", "probes": []}
+{"id": "r58", "kind": "none", "probes": []}
+{"id": "r59", "kind": "none", "probes": []}
+{"id": "r60", "kind": "none", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}]}
+{"id": "r61", "kind": "none", "probes": []}
+{"id": "r62", "kind": "none", "probes": [{"before": "notify", "want": ["digest", "record", "ignore"]}]}

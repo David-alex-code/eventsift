@@ -37,6 +37,11 @@ d = lambda m, day, h=0, mi=0: datetime(2026 if m == 12 else 2027, m, day, h, mi)
     ("今晚十点到明早七点别响", d(12, 28, 22), d(12, 29, 7)),
     ("明天开始快递的都汇总", d(12, 29), None),
     ("下午五点以后别提醒工作群", d(12, 28, 17), None),
+    ("先安静一会儿", None, d(12, 28, 11)),
+    ("让我清静会儿", None, d(12, 28, 11)),
+    ("这会儿别找我", None, d(12, 28, 11)),
+    ("安静一会", None, d(12, 28, 11)),
+    ("我睡会儿，半小时别吵", None, d(12, 28, 10, 30)),
 ])
 def test_one_off(text, start, end):
     s = read(text, NOW.timestamp())
@@ -63,14 +68,14 @@ def test_daily(text, a, b):
 
 
 @pytest.mark.parametrize("text", [
-    "球友群别吵我", "以后只有妈妈找我才提醒", "快递的消息晚上一起看就行", "快递晚点再说", "第一条规则删了", "两个群都别提醒", "一有动静就告诉我", "昨天那种广告别给我看",
+    "球友群别吵我", "以后只有妈妈找我才提醒", "快递的消息晚上一起看就行", "快递晚点再说", "第一条规则删了", "两个群都别提醒", "一有动静就告诉我", "昨天那种广告别给我看", "快递等会儿再看", "学生会的消息都汇总", "这会议群别吵我",
 ])
 def test_no_deadline(text):
     s = read(text, NOW.timestamp())
     assert (s.start, s.end, s.daily) == (None, None, None)
 
 
-@pytest.mark.parametrize("text", ["放假期间别提醒", "先安静一会儿", "二月三十号之前别响", "每天八点静音", "今天凌晨别响"])
+@pytest.mark.parametrize("text", ["放假期间别提醒", "二月三十号之前别响", "每天八点静音", "今天凌晨别响", "过一会儿别吵我"])
 def test_admits_when_it_cannot_tell(text):
     with pytest.raises(UnknownTime):
         read(text, NOW.timestamp())

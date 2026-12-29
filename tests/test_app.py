@@ -186,3 +186,66 @@ def test_a_repeat_of_a_card_already_dismissed_goes_to_the_digest():
     app.alerts.clear()
     app._outcome(told("b", "支付服务不可用", "监控", into="a"))
     assert not app.alerts and [x["id"] for x in app.digest] == ["b"]
+
+
+# ---- 标注 ----
+def test_labels_keep_no_text_and_hide_the_verdict(tmp_path):
+    path = tmp_path / "labels.jsonl"
+    app = App(lambda n, a: Feed(), Sure, None, [], labels=path)
+    app._outcome(told("a", "支付挂了", "小赵"))
+    app._outcome(told("b", "支付服务不可用", "监控", into="a"))
+    app._outcome(told("c", "周末爬山吗", "老马", action=Action.RECORD))
+    app._outcome(told("d", "下周交表", "老师", action=Action.DIGEST))
+    items = app.act("/review", {})["items"]
+    assert {x["id"] for x in items} == {"a", "b", "c", "d"} and all(set(x) == {"id", "source", "who", "where", "text", "ts"} for x in items)
+    app.act("/review/answer", {"wants": {"a": "notify", "b": "notify", "c": "notify", "没问过": "notify", "d": "胡说"}})
+    app._outcome(told("e", "标到一半来的", "老马", action=Action.RECORD))
+    assert app.act("/review/finish", {"never": {"im": 2, "小明的群": 1}}) == {"right": 1, "wrong": 0, "missed": 1}
+    text = path.read_text("utf-8")
+    assert not any(w in text for w in ("支付", "爬山", "小赵", "老马", "监控", "交表", "小明", "标到"))
+    assert len(app.review) == 2  # 没答好的和刚来的还在
+    app.close()
+    from eventsift.realeval import tally
+
+    t = tally.tally(tally.load(path))
+    assert (t.signals, t.alerts, t.wanted, t.missed, t.never_came, t.not_labeled) == (3, 1, 3, 1, 3, 2)
+
+
+def test_demo_labels_and_unlabeled_days_write_nothing(tmp_path):
+    path = tmp_path / "labels.jsonl"
+    demo = App(lambda n, a: Feed(), Sure, None, [], demo=Feed(), labels=path)
+    demo._outcome(told("a", "支付挂了", "小赵"))
+    demo.act("/review", {})
+    demo.act("/review/answer", {"wants": {"a": "none"}})
+    assert demo.act("/review/finish", {})["wrong"] == 1
+    app = App(lambda n, a: Feed(), Sure, None, [], labels=path)
+    app._outcome(told("a", "支付挂了", "小赵"))
+    app.close()  # 从没标过，关掉也不该多出文件
+    assert not path.exists()
+
+
+def test_repeats_are_asked_once_and_quiet_system_noise_is_not_asked(tmp_path):
+    app = App(lambda n, a: Feed(), Sure, None, [], labels=tmp_path / "x.jsonl")
+    app._outcome(told("a", "快递到了", "驿站", action=Action.DIGEST))
+    app._outcome(told("b", "[2条] 快递到了", "驿站", action=Action.IGNORE))
+    e = Event(id="w", ts=time.time(), source="screen", kind="window_changed", summary="切到浏览器")
+    app.review.add(e, Action.RECORD)
+    assert [x["id"] for x in app.act("/review", {})["items"]] == ["a"]
+    for n in range(500):
+        app._outcome(told(f"m{n}", f"闲聊{n}", "老马", action=Action.RECORD))
+    app._outcome(told("hot", "急", "老马"))
+    got = {x["id"] for x in app.act("/review", {})["items"]}
+    assert len(got) == 201 and "hot" in got
+    app.act("/review/finish", {})
+    from eventsift.realeval import tally
+
+    assert tally.tally(tally.load(tmp_path / "x.jsonl")).not_labeled == 301
+
+
+def test_labeling_refuses_a_model_on_the_internet(make):
+    from eventsift.models import OpenAICompatible
+
+    app = make()
+    app.live.model = OpenAICompatible("https://api.example.com/v1", "x")
+    assert "本机" in app.act("/review", {})["error"]
+    assert OpenAICompatible("http://127.0.0.1:8091/v1", "x").local

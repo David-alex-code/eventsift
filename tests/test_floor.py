@@ -366,3 +366,18 @@ def test_llama_extras_are_only_sent_to_llama(server):
         m.tune()
         m.chat("一", "快", 9)
         assert "id_slot" not in seen["bodies"][-1] and ("return_progress" in seen["bodies"][-1]) is extra
+
+
+def test_unreadable_judgement_is_asked_again_with_a_fixed_format(server):
+    from eventsift.triage import SYSTEM
+
+    url, seen = server
+    m = OpenAICompatible(url, "q")
+    m.chat(SYSTEM, "快", 9)
+    assert len(seen["bodies"]) == 1  # 不是 llama.cpp 就不重问，评测也不走这里
+    m.tune()
+    m.chat(SYSTEM, "快", 9)
+    first, again = seen["bodies"][1:]
+    assert "response_format" not in first and again["response_format"]["type"] == "json_schema"
+    m.chat("别的话", "快", 9)
+    assert len(seen["bodies"]) == 4

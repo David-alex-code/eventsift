@@ -1,0 +1,62 @@
+{"id": "r01", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r02", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r03", "kind": "change", "actions": ["digest", "notify"]}
+{"id": "r04", "kind": "none", "actions": ["digest", "digest"]}
+{"id": "r05", "kind": "none", "actions": ["digest", "digest"]}
+{"id": "r06", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r07", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r08", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r09", "kind": "none", "actions": ["record", "record"]}
+{"id": "r10", "kind": "none", "actions": ["digest", "digest"]}
+{"id": "r11", "kind": "none", "actions": ["digest", "digest", "digest"]}
+{"id": "r12", "kind": "none", "actions": ["digest", "record"]}
+{"id": "r13", "kind": "none", "actions": ["digest", "record"]}
+{"id": "r14", "kind": "none", "actions": ["digest", "digest"]}
+{"id": "r15", "kind": "none", "actions": ["record", "record", "record"]}
+{"id": "r16", "kind": "change", "actions": ["digest", "notify"]}
+{"id": "r17", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r18", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r19", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r20", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r21", "kind": "none", "actions": ["digest", "notify", "notify"]}
+{"id": "r22", "kind": "none", "actions": ["record", "notify"]}
+{"id": "r23", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r24", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r25", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r26", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r27", "kind": "none", "actions": ["notify", "digest"]}
+{"id": "r28", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r29", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r30", "kind": "none", "actions": ["notify", "notify"]}
+{"id": "r31", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r32", "kind": "none", "actions": ["notify", "notify", "notify"]}
+{"id": "r33", "kind": "none", "actions": ["notify", "digest"]}
+{"id": "r34", "kind": "change", "actions": ["digest", "digest"]}
+{"id": "r35", "kind": "change", "actions": ["notify", "notify"]}
+{"id": "r36", "kind": "change", "actions": ["record", "digest"]}
+{"id": "r37", "kind": "none", "actions": ["digest", "digest", "notify"]}
+{"id": "r38", "kind": "none", "actions": ["ignore", "digest"]}
+{"id": "r39", "kind": "change", "actions": ["notify", "digest"]}
+{"id": "r40", "kind": "change", "actions": ["notify", "digest", "notify"]}
+{"id": "r41", "kind": "change", "actions": ["digest", "digest"]}
+{"id": "r42", "kind": "change", "actions": ["notify", "record"]}
+{"id": "r43", "kind": "none", "actions": ["digest"]}
+{"id": "r44", "kind": "change", "actions": ["record"]}
+{"id": "r45", "kind": "list", "actions": ["digest", "notify"]}
+{"id": "r46", "kind": "list", "actions": ["digest"]}
+{"id": "r47", "kind": "none", "actions": []}
+{"id": "r48", "kind": "none", "actions": []}
+{"id": "r49", "kind": "none", "actions": []}
+{"id": "r50", "kind": "none", "actions": []}
+{"id": "r51", "kind": "none", "actions": ["digest"]}
+{"id": "r52", "kind": "none", "actions": ["notify"]}
+{"id": "r53", "kind": "none", "actions": []}
+{"id": "r54", "kind": "none", "actions": []}
+{"id": "r55", "kind": "none", "actions": []}
+{"id": "r56", "kind": "none", "actions": []}
+{"id": "r57", "kind": "none", "actions": []}
+{"id": "r58", "kind": "none", "actions": []}
+{"id": "r59", "kind": "none", "actions": []}
+{"id": "r60", "kind": "none", "actions": ["digest"]}
+{"id": "r61", "kind": "none", "actions": []}
+{"id": "r62", "kind": "none", "actions": ["digest"]}

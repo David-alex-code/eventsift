@@ -151,7 +151,7 @@ def read(text: str, now: float) -> Span:
     r = _Reader(now)
     s = _digits(re.sub(r"\s+", "", text))
     # “晚上一起看”“今晚再说”讲的是什么时候看汇总，不是规则的期限
-    s = re.sub(rf"(?:今)?(?:{_PART}|晚点|晚些|回头)(?:时候)?(?:的?时候)?(?:再|一起|统一|一并|一块)+(?:看|说|给|处理|汇总|告诉|发)", "", s)
+    s = re.sub(rf"(?:今)?(?:{_PART}|晚点|晚些|回头|(?:待|等|过)?一?会儿?|等下)(?:时候)?(?:的?时候)?(?:再|一起|统一|一并|一块)+(?:看|说|给|处理|汇总|告诉|发)", "", s)
     ts = lambda d: d.timestamp()  # noqa: E731
     a, b = _point(1), _point(2)
     every = re.search(r"每[天日晚夜]|天天|平时每", s)
@@ -226,7 +226,10 @@ def read(text: str, now: float) -> Span:
             raise UnknownTime(m[0])
         return Span(ts(start) if start > r.now else None, ts(end))
 
-    if m := re.search(r"期间|一?会儿|半天|假期|放假|过节|春节|过年|除夕|元宵|清明|端午|中秋|国庆|五一|\d点", s):
+    # “一会儿”没有准数，按一小时算。界面会写出到几点，不合适可以撤销
+    if re.search(r"(?<![待等过])(?:[一这]会(?!议)|会儿)", s) and not re.search(r"(?:待|等|过)一?会", s):
+        return Span(None, now + 3600)
+    if m := re.search(r"期间|(?:待|等|过)一?会|半天|假期|放假|过节|春节|过年|除夕|元宵|清明|端午|中秋|国庆|五一|\d点", s):
         raise UnknownTime(m[0])
     return Span()
 

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+:root { --ink: #1d1d1f; --soft: #6e6e73; --faint: #dcdce1; --hot: #f2452d; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #f4f4f6; color: var(--ink); font-family: "Segoe UI Variable Display", "Microsoft YaHei UI", sans-serif; position: relative; }
+body.cue { background: transparent; }
+.text { position: absolute; left: 150px; top: 0; width: 960px; height: 940px; display: grid; align-content: center; gap: 44px; }
+body.full .text { width: 1620px; }
+h1 { font-size: 92px; line-height: 1.16; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+body.full h1 { font-size: 104px; }
+p { font-size: 36px; line-height: 1.55; color: var(--soft); }
+.in { animation: in .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--n, 0) * 1s); }
+@keyframes in { from { transform: translateY(34px); opacity: 0; } }
+.phone { position: absolute; left: 1240px; top: 54px; width: 498px; height: 972px; border-radius: 34px; background: #fafafb; box-shadow: 0 2px 6px #0000000d, 0 40px 90px #0000001f; }
+ul { list-style: none; padding: 0; display: grid; gap: 24px; font-size: 36px; color: var(--soft); }
+li { display: flex; align-items: center; gap: 26px; }
+li i { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #8d8d92; }
+li i.hot { background: var(--hot); } li i.flat { height: 9px; opacity: .45; } li i.ring { background: none; border: 5px solid #8d8d92; }
+.string { width: 100%; height: 190px; overflow: visible; }
+.string path { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 1; animation: draw 1.1s ease-out both; }
+.string circle { fill: var(--hot); animation: in .6s .9s both; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; align-items: end; }
+.steps div { padding-right: 36px; }
+.steps b { display: block; font-size: 100px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.steps span { font-size: 34px; color: var(--soft); }
+.steps u { display: block; height: 16px; border-radius: 9px; background: var(--ink); margin-bottom: 26px; transform-origin: 0; animation: grow .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--n) * 1s); }
+@keyframes grow { from { transform: scaleX(0); } }
+.steps .hot b { color: var(--hot); } .steps .hot u { background: var(--hot); }
+table { border-collapse: collapse; font-size: 44px; font-variant-numeric: tabular-nums; width: 1500px; }
+td, th { text-align: right; padding: 24px 20px; border-bottom: 2px solid var(--faint); font-weight: 400; color: var(--soft); }
+td:first-child, th:first-child { text-align: left; padding-left: 0; } td:last-child { color: var(--ink); font-weight: 600; font-size: 56px; }
+.links { display: grid; gap: 20px; font-size: 42px; }
+.sub { position: absolute; left: 0; right: 0; bottom: 48px; text-align: center; }
+.sub span { display: inline-block; font-size: 36px; line-height: 1.45; padding: 10px 28px; border-radius: 16px; background: #1d1d1fe6; color: #fff; max-width: 1050px; }
+body.side .sub { left: 100px; right: 760px; }
+</style></head><body><script>
+const S = {
+  open: { full: 1, html: `<svg class="string" viewBox="0 0 1620 190"><path pathLength="1" d="M4 60 C 500 60 640 150 810 150 S 1120 60 1616 60"/><circle cx="810" cy="116" r="28"/></svg><h1 class="in" style="--n:.5">先筛选，再决定要不要问模型</h1><p class="in" style="--n:1">eventsift：让本地大模型全天看着消息，又不耽误跟你说话</p>` },
+  flow: { html: `<h1 class="in">只有急事<br>会打扰你</h1><ul><li class="in" style="--n:3.5"><i class="flat"></i>不要紧的，化掉</li><li class="in" style="--n:5.2"><i></i>正事，落进汇总</li><li class="in" style="--n:6.8"><i class="ring"></i>拿不准的，等大模型</li><li class="in" style="--n:9.4"><i class="hot"></i>急事，弹到面前</li></ul>` },
+  how: { full: 1, html: `<h1 class="in">大模型只看它该看的</h1><div class="steps"><div class="in" style="--n:.5"><u style="--n:.6;width:100%"></u><b>3429</b><span>条信号</span></div><div class="in" style="--n:2.2"><u style="--n:2.3;width:72%"></u><b>规则</b><span>去重、放行、忽略</span></div><div class="in" style="--n:3.8"><u style="--n:3.9;width:50%"></u><b>分类器</b><span>只用 CPU，约 0.1 秒</span></div><div class="in hot" style="--n:8"><u style="--n:8.1;width:20px"></u><b>190</b><span>次大模型调用</span></div></div>` },
+  rule: { html: `<h1 class="in">一句话<br>改规则</h1><p class="in" style="--n:.4">马上生效，也能马上撤销</p>` },
+  merge: { html: `<h1 class="in">同一件事<br>只响一次</h1><p class="in" style="--n:.4">后来的收进同一张卡片，点开看原话</p>` },
+  talk: { html: `<h1 class="in">你一开口<br>后台就让路</h1><p class="in" style="--n:.4">后台满载时，95% 的话在 0.6 秒内开始回答</p>` },
+  label: { html: `<h1 class="in">判断得对不对<br>你说了算</h1><p class="in" style="--n:.4">消息原文只留在内存，不写硬盘</p>` },
+  score: { full: 1, html: `<h1 class="in">同样的信号，同一个 4B 模型</h1><table class="in" style="--n:.6"><tr><th></th><th>来一条问一次</th><th>eventsift</th></tr><tr class="in" style="--n:3.2"><td>Token</td><td>1,311,459</td><td>85,576</td></tr><tr class="in" style="--n:6"><td>急事漏报</td><td>13 / 300</td><td>6 / 300</td></tr><tr class="in" style="--n:6.6"><td>误打扰</td><td>225</td><td>87</td></tr></table><p class="in" style="--n:9">6858 条合成信号，RTX 3060 笔记本，6GB 显存。真实消息还没有评测。</p>` },
+  end: { full: 1, html: `<h1 class="in">题库、评分脚本和答卷都公开</h1><div class="links"><p class="in" style="--n:.5">github.com/David-alex-code/eventsift</p><p class="in" style="--n:.7">modelscope.cn/models/Davidbud/eventsift</p></div>` },
+};
+function show(name) { const s = S[name]; document.body.className = s.full ? "full" : "side"; document.body.innerHTML = (s.full ? "" : `<div class="phone"></div>`) + `<div class="text">${s.html}</div>`; for (const a of document.getAnimations()) a.pause(); }
+function seek(ms) { for (const a of document.getAnimations()) a.currentTime = ms; }
+function cue(name, text) { document.body.className = "cue " + (S[name].full ? "full" : "side"); document.body.innerHTML = `<div class="sub"><span></span></div>`; document.querySelector("span").textContent = text; }
+</script></body></html>

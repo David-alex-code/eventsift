@@ -168,3 +168,13 @@ def test_test_corpus_is_locked():
     want = (ROOT / "results/corpus_test.sha256").read_text("utf-8").split()[0]
     got = hashlib.sha256((ROOT / "src/eventsift/corpus_test.py").read_bytes()).hexdigest()
     assert got == want, "测试语料被改过。要改就换新版本，并重新出成绩"
+
+
+def test_unreadable_answers_still_alert_the_suspects():
+    class Broken(Scripted):
+        def chat(self, system, user, max_tokens):
+            return Reply('{"notify":[1}', 10, 1, 0.1, 1.0)
+
+    events = [ev("s", 0, "疑似出事"), ev("b", 1, "账单"), ev("c", 2, "随便聊聊")]
+    r = run(Broken(YES, NO), events)
+    assert [r.decisions[k].action for k in "sbc"] == [Action.NOTIFY, Action.DIGEST, Action.RECORD] and r.parse_failures == 1
