@@ -25,7 +25,7 @@ cd eventsift
 python benchmark/score.py benchmark/baselines/eventsift-qwen3.5-4b
 ```
 
-应该看到漏报 3/150、误打扰 33、Token 37,402（少 94.3%）、改规则 60/62、合并 18/24。`benchmark/baselines` 里其他文件夹同样可以评。
+应该看到漏报 3/150、误打扰 33、Token 37,402（少 94.3%）、改规则 60/62、合并 18/24。这份答卷是旧程序答的，和下面用现在的程序跑出来的不同。`benchmark/baselines` 里其他文件夹同样可以评。
 
 ## 二、跑测试
 
@@ -61,11 +61,13 @@ python tools/compare_models.py runs/repro models/Qwen3.5-4B-Q4_K_M.gguf
 | 流水线 | 模型调用 | Token | 急事漏报 | 误打扰 | 重复提醒 | 正事丢失 |
 |---|--:|--:|--:|--:|--:|--:|
 | direct | 3429 | 655,484 | 7/150 | 103 | 100 | 18/243 |
-| cascade | 190 | 37,402 | 3/150 | 33 | 0 | 5/243 |
+| cascade | 235 | 64,219 | 1/150 | 33 | 0 | 5/243 |
 
 `rulechat.txt` 应该是 60/62，`merge.txt` 应该是 18/24 和 31/32。
 
-2026-12-28 我们用一份新克隆的代码、全新的虚拟环境（numpy 2.6.0、httpx 0.29.0、pydantic 2.14.4）走过一遍，6858 条结论和正式成绩逐条相同，用时约 21 分钟。模型文件用的是本机已有的，核对过校验值，没有重新下载；电脑也是同一台，还没有在别的电脑上试过。
+cascade 那一行是 0.11.0 的。想得到 README 里复考的数字（190 次调用、37,402 Token、漏报 3/150），请用 0.10.1 的代码。
+
+2026-12-28 我们用一份新克隆的代码、全新的虚拟环境（numpy 2.6.0、httpx 0.29.0、pydantic 2.14.4）走过一遍（当时的程序），6858 条结论和正式成绩逐条相同，用时约 21 分钟。模型文件用的是本机已有的，核对过校验值，没有重新下载；电脑也是同一台，还没有在别的电脑上试过。
 
 延迟取决于显卡：我们最慢的一次提醒是 7.6 秒，其中 7 秒是故意等着合并提问。换显卡、驱动或 llama.cpp 版本后，模型的个别回答可能不同，相差一两件是正常的。
 
@@ -75,6 +77,7 @@ python tools/compare_models.py runs/repro models/Qwen3.5-4B-Q4_K_M.gguf
 |---|---|
 | 四个模型对比 | `python tools/compare_models.py 输出文件夹 模型.gguf …` |
 | 消息密集时的对话延迟 | `eventsift bench --split test --pipeline direct cascade --scenario storm --compress 20 --seeds 1 2 --model qwen3.5-4b-q4_k_m --base-url http://127.0.0.1:8091/v1` |
+| 更像真实消息的考题、从反馈里学习 | `python tools/eval_life.py` 和 `python tools/eval_life_extra.py`，参数见[记录](../results/2026-12-29-life.md#复现) |
 | 消息里夹带命令 | `python tools/eval_injection2.py`，参数见[记录](../results/2026-12-29-injection2.md#复现)；第一套题用 `tools/eval_injection.py` |
 | 对话优先 | `python tools/bench_talk.py`，服务参数见[配置说明](configuration.md#模型放哪里) |
 | 重新训练分类器 | 见[配置说明](configuration.md#自己训练分类器)。会有细微差别，不会逐位相同 |

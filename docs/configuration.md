@@ -68,6 +68,10 @@ pip install -e ".[voice]"
 
 `eventsift-rules.json` 由程序维护，一般不用手改。想从头开始，关掉程序后删掉它就行。文件坏了程序会拒绝启动并说明原因，不会悄悄丢掉你的规则。
 
+## 反馈记录
+
+点过的“不用提醒”和“要提醒”记在用户目录的 `.eventsift/taste.json`，里面没有消息原文。想全部忘掉，关掉程序后删掉它就行。
+
 ## 自己训练分类器
 
 ```
@@ -78,4 +82,4 @@ python tools/finetune.py models/eventsift-classifier --base models/bge-base-zh-v
 
 先把 [bge-base-zh-v1.5](https://modelscope.cn/models/BAAI/bge-base-zh-v1.5) 下载到 `models/bge-base-zh-v1.5`。CPU 上约 20 分钟。线程数和 PyTorch 版本不同，结果会有细微差别。换语料或底座后，用 `tools/tune.py` 在调试语料上重新选阈值。
 
-认“写给助手的话”那一层是配着分类器训练的。换了分类器要再跑一次 `python tools/train_orders.py`，否则这一步会自动关掉。
+认“写给助手的话”和从反馈里学习，用的都是这个分类器的句向量。换了分类器要再跑一次 `python tools/train_orders.py` 和 `python tools/train_taste.py`，否则这两步会自动关掉。
