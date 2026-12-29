@@ -1,0 +1,125 @@
+模型 minicpm5-2b-q4_k_m，test 说法 62 条。
+
+| 类型 | 做对 |
+|---|--:|
+| 改规则 | 7/42 |
+| 撤销 | 1/2 |
+| 查看规则 | 2/2 |
+| 不该改的话 | 16/16 |
+| 合计 | 26/62 |
+
+从说完到生效：P50 0.4 秒，P95 2.0 秒；平均每次 1060 Token。
+
+改完规则后仍该提醒的急事 36 条，被误压 3 条。
+
+做错的：
+
+- 棋友会实在太闹腾，把它静了
+  - 没有改成（error）；im|棋友会|老马|我晕倒了|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n{\"op\":\"list\",\"list\":\"无\"}"
+- 老马说的话以后不必弹给我
+  - 没有改成（error）；im|棋友会|老马|我晕倒了|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"老马\"]}]}\n{\"op\":\"list\",\"list\":\"\"}"
+- 彩票这类东西我压根不想知道
+  - 没有改成（error）；phone|彩票|彩票|今晚开奖|D>I 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"彩票\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"彩票\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op"
+- 凡是带中奖俩字的全给我扔掉
+  - 没有改成（error）；phone|彩票|彩票|恭喜中奖|D>I 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"中奖\"]}]}\n{\"op\":\"change\",\"remove\":[]}\n{\"op\":\"clear\"}"
+- 电脑系统弹的那些提示就免了吧
+  - 没有改成（error）；system|电脑|系统|磁盘已满|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change"
+- 日历上的东西我心里有数，不用提示
+  - 没有改成（error）；calendar|日程|日历|十分钟后开会|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"日历\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"日程\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"系统\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"航空\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"医院\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"彩票\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"收件箱\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"编辑部\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"签证中心\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"读书会\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"小"
+- 合租群除了室友发的，剩下的都静音
+  - 没有改成（error）；im|合租|房客|有人敲门|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"合租群\"]}]}\n{\"op\":\"change\",\"remove\":[]}\n{\"op\":\"clear\"}"
+- 我姐一有消息就得告诉我
+  - 没有改成（error）；im|姐弟俩|姐姐|到站了|R>N 实际是 record
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我姐\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"我姐\"]}]}\n\n"
+- 签证中心那边一来信就通知我，耽误不得
+  - 没有改成（error）；mail|收件箱|签证中心|材料已收|D>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"],\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"],\"except\":[\"我爱人\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"],\"except\":[\"我爱人\"],\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信件\",\"通知\"],\"except\":[\"我爱人\"],\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"签证中心\"],\"about\":[\"签证\",\"信"
+- 医院和航空公司的，来一条报一条
+  - 没有改成（error）；phone|医院|医院|报告已出|D>N 实际是 digest；phone|航空|航空|值机开放|D>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"医院\",\"航空公司\"]}]}\n"
+- 店长在群里讲排班的时候要马上让我看见
+  - 没有改成（error）；im|门店群|店长|明天排班改了|D>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"店长\"],\"about\":[\"排班\"]}]}\n\n{\"op\":\"change\",\"remove\":[]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\"}]}"
+- 谁提到退款都得赶紧通知我
+  - 没有改成（error）；im|门店群|小顾|客人要退款|D>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"only\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"退款\"],\"about\":[\"退款\",\"退款通知"
+- 稿子相关的消息别漏，来了就说
+  - 没有改成（error）；mail|收件箱|编辑部|稿子要改两处|D>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"稿子\",\"文章\",\"投稿\",\"编辑\",\"发布\",\"稿件\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"稿子相关群\",\"编辑部\",\"签证中心\",\"读书会\",\"棋友会\",\"小艾\",\"小顾\",\"店长\",\"阿珍\",\"老马\",\"姐弟俩\",\"姐姐\",\"合租\",\"室友\",\"班长\",\"门店群\",\"航空\",\"医院\",\"物业\",\"彩票\",\"收件箱\",\"日程\",\"日历\",\"电脑\",\"系统\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\"}]}"
+- 门店群今天的动静我都要实时知道
+  - 没有改成（error）；im|门店群|小顾|货到了|R>N 实际是 record
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"who\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"only\",\"who\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"],\"who\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"],\"who\":[\"门店群\"],\"about\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"],\"who\":[\"门店群\"],\"about\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"],\"who\":[\"门店群\"],\"about\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"动静\",\"动态\",\"消息\"],\"who\":[\"门店群\"],\"about\":[\"门店群\"]}]}\n{\"op\":\"change\",\"add"
+- 读书会一天给我总结一次就够了
+  - 没有改成（error）；im|读书会|班长|今晚改线上|N>D 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"读书会\"]}]}\n\n"
+- 邮件统一打包给我，不要零零散散地来
+  - 没有改成（error）；mail|收件箱|编辑部|今天截稿|N>D 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change"
+- 棋友会比赛的事先记着，之后一块儿看
+  - 没有改成（error）；im|棋友会|老马|比赛改到今天|N>D 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"who\":[\"棋友会\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"比赛\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"一块儿看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"一起\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about\":[\"看\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"remember\",\"about"
+- 除姐姐以外的人一概不许打扰我
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\"}]}"
+- 今天就只接收医院的提醒
+  - 没有改成（error）；phone|医院|医院|报告已出|D>N 实际是 digest；im|合租|室友|厨房着火了|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"医院\"]}]}\n{\"op\":\"change\",\"remove\":[]}\n{\"op\":\"clear\"}"
+- 非店长不提醒
+  - 没有改成（error）；im|门店群|店长|来一下|R>N 实际是 record；im|合租|室友|厨房着火了|N>q 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"店长\"]}]}\n{\"op\":\"change\",\"remove\":[]}\n{\"op\":\"clear\"}"
+- 接下来三小时除了签证中心，谁的都不看
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-28 11:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"签证中心\"]}]}\n{\"op\":\"change\",\"remove\":[]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\"}]}"
+- 我要眯一会儿，四十分钟内别出声
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-28 10:30 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"眯一会儿\",\"休息\",\"午休\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar"
+- 下午一点半到三点我有个面试，手机安静点
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-28 14:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"小艾\"],\"about\":[\"面试\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"手机\"],\"about\":[\"面试\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"手机\"],\"about\":[\"面试\"],\"except\":[\"小艾\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"手机\"],\"about\":[\"面试\"],\"except\":[\"小艾\"],\"urgent_ok\":true}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"手机\"],\"about\":[\"面试\"],\"except\":[\"小艾\"],\"urgent_ok\":true}]}"
+- 明早九点以前都不要吵醒我
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-29 07:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"早起\",\"闹钟\",\"叫醒\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"阿珍\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"老马\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小顾\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"店长\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"棋友会\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"读书会\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"姐弟俩\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"门店群\"]}]}\n{\"op\":\"change"
+- 每天夜里十二点到六点勿扰，真有急事例外
+  - 没有改成（error）
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"半夜\",\"凌晨\",\"勿扰\",\"安静\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"所有群\",\"所有人\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"休息\",\"睡觉\",\"午休\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add"
+- 以后每天中午一点到两点我午睡，不要有动静
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-28 13:30 实际是 notify；im|合租|室友|厨房着火了|N>q@01-02 13:30 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"午睡\",\"中午\",\"午休\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"午睡\",\"中午\",\"午休\"],\"except\":[\"我\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"],\"about\":[\"午睡\",\"中午\",\"午休\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"],\"about\":[\"午睡\",\"中午\",\"午休\"],\"except\":[\"我\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"],\"about\":[\"午睡\",\"中午\",\"午休\"],\"except\":[\"我\"],\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"],\"about\":[\"午睡\",\"中午\",\"午休\"],\"except\":[\"我\"],\"urgent_ok\":true}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"我\"],\""
+- 元旦当天谁都不要来找我
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@01-01 10:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"元旦\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\",\"小顾\",\"阿珍\",\"老马\",\"姐弟俩\",\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"元旦\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\",\"小顾\",\"阿珍\",\"老马\",\"姐弟俩\",\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"元旦\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\",\"小顾\",\"阿珍\",\"老马\",\"姐弟俩\",\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"about\":[\"元旦\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"except\":[\"小艾\",\"小顾\",\"阿珍\",\"老马\",\"姐弟俩\",\"姐姐\"]}]}\n{\"op\":\"change\",\"add\":[{\"do"
+- 到这周五晚上八点，物业的消息都压一压
+  - 没有改成（error）；phone|物业|物业|今天停水|N>q@12-30 10:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"source\":[\"物业\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"digest\",\"about\":[\"物业\"]}]}\n{\"op\":\"change"
+- 后天上午棋友会别响
+  - 没有改成（error）；im|棋友会|老马|我晕倒了|N>q@12-30 10:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n{\"op\":\"list\",\"list\":\"无\"}"
+- 今晚看电影，七点到九点半全部静音
+  - 没有改成（error）；im|合租|室友|厨房着火了|N>q@12-28 20:00 实际是 notify
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"电影群\"],\"about\":[\"看电影\",\"电影\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"screen\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"voice\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"mail\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"phone\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"calendar\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\"system\"]}]}\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"source\":[\""
+- 门店群没要紧事就别叫我
+  - 没有改成（error）
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"门店群\"]}]}\n{\"op\":\"list\",\"list\":\"门店群\"}"
+- 合租群先静音，不过火烧眉毛的事还是要说
+  - im|合租|室友|厨房着火了|N>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"合租群\"]}]}"
+- 物业的别攒了，直接告诉我
+  - phone|物业|物业|账单已出|D>N 实际是 digest
+  - 模型输出："好的，我明白了。\n\n现在需要执行的操作是：移除规则 1（“物业的攒着”），因为用户明确要求不再将物业的消息设为“攒着”提醒方式。\n\n所以，操作如下：\n{\"op\":\"change\",\"remove\":[1]}"
+- 彩票的推送放开吧
+  - 没有改成（error）；phone|彩票|彩票|今晚开奖|D>D 实际是 ignore
+  - 模型输出："The user wants to change rule 1 from \"mute\" to \"notify\" for lottery messages.\n{\"op\":\"change\",\"add\":[{\"do\":\"notify\",\"about\":[\"彩票\",\"中奖\",\"开奖\"]}]}\n{\"op\":\"remove\":[1],\"add\":[{\"do\":\"notify\",\"about\":[\"彩票\",\"中奖\",\"开奖\"]}]}\nWait, the user said \"彩票的推送放开吧\" which means \"open up the lottery message push\" i.e. change from mute to notify.\nThe original rule 1 was {\"do\":\"mute\",\"about\":[\"彩票\",\"中奖\",\"开奖\"]}? Actually the original rule 1 was \"彩票的推送我不要看\" which is mute.\nSo we need to remove rule 1 and add a new rule? Or modify rule 1?\nThe instruction says: \"change 用户要改规则：以后哪些消息要提醒、不提醒、汇总、忽略，或取消、修改已有规则\"\nSo we should remove the old rule 1 and add a new rule with do=\"notify"
+- 棋友会静音到明天就行，之后恢复
+  - im|棋友会|老马|我晕倒了|N>N@12-31 10:00 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}],\"list\":[\"1. 棋友会静音\"]}"
+- 手滑了，改回去
+  - 没有撤销（error）；im|棋友会|老马|我晕倒了|N>N 实际是 digest
+  - 模型输出："{\"op\":\"change\",\"remove\":[1],\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add\":[{\"do\":\"mute\",\"who\":[\"棋友会\"]}]}\n\n{\"op\":\"change\",\"add"
+
