@@ -11,7 +11,7 @@ keywords = ["agent", "notification", "llm", "event-driven", "local-first"]
 dependencies = ["pydantic>=2.7", "httpx>=0.27", "numpy>=1.26"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "cryptography>=42"]
+dev = ["pytest>=8", "cryptography>=42", "openpyxl>=3.1"]
 train = ["torch>=2.4"]
 voice = ["sherpa-onnx>=2.0.4"]
 phone = ["cryptography>=42"]
